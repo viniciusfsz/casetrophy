@@ -107,6 +107,7 @@ let pendingDraftRegister = null;
 let steamSearchTimer = null;
 let selectedGameEntry = GAME_CATALOG[0] || null;
 let lastSearchResults = [];
+let isSubmittingGame = false;
 
 function extractSteamAppId(input) {
   if (!input) return null;
@@ -137,7 +138,7 @@ function resolveGameEntry(gameKey, title = "", cover = "") {
     if (cover) entry.cover = cover;
     return entry;
   }
-  return { key: gameKey, fallback: cover };
+  return { key: gameKey || "GAME", fallback: cover };
 }
 
 function setAuthFeedback(message, type = "error", showLocalFallback = false) {
@@ -145,6 +146,26 @@ function setAuthFeedback(message, type = "error", showLocalFallback = false) {
   const fallbackBtn = document.getElementById("btn-local-fallback");
   if (fallbackBtn) fallbackBtn.classList.toggle("hidden", !showLocalFallback);
   if (!el) return;
+  if (!message) {
+    el.textContent = "";
+    el.className = "auth-feedback hidden";
+    return;
+  }
+  el.textContent = message;
+  el.className = `auth-feedback ${type}`;
+}
+
+function setFeedFeedback(message, type = "error") {
+  let el = document.getElementById("feed-feedback");
+  if (!el) {
+    const feedSection = document.getElementById("feed-section");
+    const form = feedSection?.querySelector("form");
+    if (!feedSection || !form) return;
+    el = document.createElement("div");
+    el.id = "feed-feedback";
+    el.setAttribute("role", "alert");
+    feedSection.insertBefore(el, form);
+  }
   if (!message) {
     el.textContent = "";
     el.className = "auth-feedback hidden";
@@ -256,6 +277,17 @@ function pickGameResult(idx) {
   if (!item) return;
   GAME_MAP[item.key] = item;
   setSelectedGame(item);
+  setFeedFeedback("");
+}
+
+async function fetchWithTimeout(url, ms = 4500) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), ms) : null;
+  try {
+    return await fetch(url, controller ? { signal: controller.signal } : undefined);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 async function searchSteamAppsRemote(term) {
@@ -263,27 +295,40 @@ async function searchSteamAppsRemote(term) {
   const clean = term.trim();
   if (!sb || clean.length < 2) return [];
 
-  let query = sb.from("steam_apps").select("app_id, name").limit(60);
-  query = /^\d+$/.test(clean) ? query.eq("app_id", Number(clean)) : query.ilike("name", `%${clean}%`);
-
-  const { data, error } = await query;
-  if (error || !Array.isArray(data)) return [];
-  return data.map((row) => buildSteamGameEntry(row.app_id, row.name));
-}
-
-async function searchSteamStoreFallback(term) {
   try {
-    const url = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=brazilian&cc=BR`;
-    const res = await fetch(url);
-    if (!res.ok) return [];
-    const data = await res.json();
-    const list = Array.isArray(data?.items) ? data.items : [];
-    return list
-      .filter((it) => it?.id && it?.name)
-      .map((it) => buildSteamGameEntry(it.id, it.name));
+    let query = sb.from("steam_apps").select("app_id, name").limit(60);
+    query = /^\d+$/.test(clean) ? query.eq("app_id", Number(clean)) : query.ilike("name", `%${clean}%`);
+    const { data, error } = await query;
+    if (error || !Array.isArray(data)) return [];
+    return data.map((row) => buildSteamGameEntry(row.app_id, row.name));
   } catch {
     return [];
   }
+}
+
+async function searchSteamStoreFallback(term) {
+  const steamUrl = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=brazilian&cc=BR`;
+  const endpoints = [
+    steamUrl,
+    `https://corsproxy.io/?${encodeURIComponent(steamUrl)}`,
+  ];
+
+  for (const url of endpoints) {
+    try {
+      const res = await fetchWithTimeout(url, 4500);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const list = Array.isArray(data?.items) ? data.items : [];
+      if (list.length) {
+        return list
+          .filter((it) => it?.id && it?.name)
+          .map((it) => buildSteamGameEntry(it.id, it.name));
+      }
+    } catch {
+      // tenta próximo endpoint
+    }
+  }
+  return [];
 }
 
 async function searchAllSteamGames(term) {
@@ -350,6 +395,7 @@ function toggleAuth(mode) {
 }
 
 function switchTab(tab) {
+  setFeedFeedback("");
   const isProfile = tab === "profile";
   document.getElementById("profile-section")?.classList.toggle("hidden", !isProfile);
   document.getElementById("feed-section")?.classList.toggle("hidden", isProfile);
@@ -488,18 +534,28 @@ async function syncSupabaseState(authUser) {
 
   if (!profile) await sb.from("profiles").upsert({ id: authUser.id, nick, platform, badge });
 
-  const { data: games } = await sb
+  const { data: games, error } = await sb
     .from("user_games")
     .select("id, game_key, title, cover, status, rating, favorite, steam_app_id")
     .eq("user_id", authUser.id)
     .order("created_at", { ascending: false });
 
+  if (error) {
+    setFeedFeedback(`Aviso ao carregar jogos do Supabase: ${error.message}`, "warn");
+  }
+
   activeSessionState = {
     mode: "supabase",
     user: { id: authUser.id, email: authUser.email, nick, platform, badge },
     games: (games || []).map((g) => ({
-      id: g.id, gameKey: g.game_key, title: g.title, cover: g.cover,
-      status: g.status, rating: Number(g.rating), favorite: Boolean(g.favorite), steamAppId: g.steam_app_id,
+      id: g.id,
+      gameKey: g.game_key,
+      title: g.title,
+      cover: g.cover,
+      status: g.status,
+      rating: Number(g.rating),
+      favorite: Boolean(g.favorite),
+      steamAppId: g.steam_app_id,
     })),
   };
 }
@@ -510,65 +566,143 @@ async function syncLocalState() {
   activeSessionState = { mode: "local", user, games: user ? [...(user.games || [])] : [] };
 }
 
+function saveGameLocally(entry) {
+  const user = activeSessionState.user;
+  if (!user) return;
+  const email = (user.email || getSessionEmail() || "jogador@local.test").toLowerCase();
+  const users = getUsers();
+  let idx = users.findIndex((u) => u.email.toLowerCase() === email);
+  if (idx === -1) {
+    users.push({
+      nick: user.nick || "Jogador",
+      email,
+      pass: "",
+      platform: user.platform || AVATAR_PRESETS[0].label,
+      badge: user.badge || AVATAR_PRESETS[0].key,
+      games: [],
+    });
+    idx = users.length - 1;
+  }
+  users[idx].games = [entry, ...(users[idx].games || [])];
+  saveUsers(users);
+  setSessionEmail(email);
+  activeSessionState = {
+    mode: "local",
+    user: { ...activeSessionState.user, email },
+    games: [...users[idx].games],
+  };
+}
+
 async function addGame(event) {
   event.preventDefault();
-  if (!activeSessionState.user) return;
+  if (!activeSessionState.user || isSubmittingGame) return;
 
-  const customInput = document.getElementById("game-custom-steam")?.value || "";
-  const customSteamId = extractSteamAppId(customInput);
-  const typedTitle = document.getElementById("game-search")?.value.trim() || "";
+  setFeedFeedback("");
+  const submitBtn = event.target.querySelector('button[type="submit"]');
+  isSubmittingGame = true;
+  if (submitBtn) submitBtn.disabled = true;
 
-  let game = selectedGameEntry;
-  if (customSteamId) {
-    game = buildSteamGameEntry(customSteamId, typedTitle && !/^\d+$/.test(typedTitle) ? typedTitle : "");
-  } else if (!game && typedTitle) {
-    const matches = await searchAllSteamGames(typedTitle);
-    game = matches[0] || null;
-  }
+  try {
+    const customInput = document.getElementById("game-custom-steam")?.value || "";
+    const customSteamId = extractSteamAppId(customInput);
+    const typedTitle = document.getElementById("game-search")?.value.trim() || "";
 
-  if (!game) {
-    return setAuthFeedback("Selecione um jogo da pesquisa ou informe um Steam App ID / URL.", "warn", false);
-  }
-
-  GAME_MAP[game.key] = game;
-  const gameKey = game.key;
-  const status = document.getElementById("game-status").value;
-  const rating = Math.min(10, Math.max(1, parseFloat(document.getElementById("game-rating").value)));
-  const favorite = document.getElementById("game-favorite").checked;
-  if (Number.isNaN(rating)) return;
-
-  const sb = getActiveSupabase();
-  if (activeSessionState.mode === "supabase" && sb) {
-    const { error } = await sb.from("user_games").insert({
-      user_id: activeSessionState.user.id,
-      game_key: gameKey,
-      steam_app_id: game.steamId || null,
-      title: game.label,
-      cover: game.cover,
-      status,
-      rating,
-      favorite,
-    });
-    if (error) return setAuthFeedback(error.message, "error", false);
-    const { data: authData } = await sb.auth.getUser();
-    if (authData.user) await syncSupabaseState(authData.user);
-  } else {
-    const email = getSessionEmail();
-    const users = getUsers();
-    const idx = users.findIndex((u) => u.email === email);
-    if (idx !== -1) {
-      users[idx].games = [
-        { id: String(Date.now()), gameKey, steamAppId: game.steamId || null, title: game.label, cover: game.cover, status, rating, favorite },
-        ...(users[idx].games || []),
-      ];
-      saveUsers(users);
+    let game = selectedGameEntry;
+    if (customSteamId) {
+      game = buildSteamGameEntry(customSteamId, typedTitle && !/^\d+$/.test(typedTitle) ? typedTitle : "");
+    } else if (!game && typedTitle) {
+      const matches = await searchAllSteamGames(typedTitle);
+      game = matches[0] || {
+        key: `CUSTOM_${typedTitle.toUpperCase().replace(/[^A-Z0-9]+/g, "_").slice(0, 32) || "GAME"}`,
+        label: typedTitle,
+        steamId: null,
+        local: null,
+        fallback: "",
+        cover: "",
+      };
     }
-    await syncLocalState();
-  }
 
-  event.target.reset();
-  setSelectedGame(GAME_CATALOG[0] || null);
-  renderProfileAndFeed();
+    if (!game) {
+      setFeedFeedback("Selecione um jogo da pesquisa ou informe um Steam App ID / URL.", "warn");
+      return;
+    }
+
+    GAME_MAP[game.key] = game;
+    const gameKey = game.key;
+    const status = document.getElementById("game-status").value;
+    const rawRating = parseFloat(document.getElementById("game-rating").value);
+    if (Number.isNaN(rawRating)) {
+      setFeedFeedback("Informe uma nota válida entre 1 e 10.", "warn");
+      return;
+    }
+    const rating = Math.min(10, Math.max(1, rawRating));
+    const favorite = Boolean(document.getElementById("game-favorite").checked);
+
+    const sb = getActiveSupabase();
+    if (activeSessionState.mode === "supabase" && sb) {
+      let { error } = await sb.from("user_games").insert({
+        user_id: activeSessionState.user.id,
+        game_key: gameKey,
+        steam_app_id: game.steamId || null,
+        title: game.label,
+        cover: game.cover,
+        status,
+        rating,
+        favorite,
+      });
+
+      // Fallback caso a tabela no Supabase não tenha a coluna steam_app_id
+      if (error && String(error.message || "").toLowerCase().includes("steam_app_id")) {
+        const retry = await sb.from("user_games").insert({
+          user_id: activeSessionState.user.id,
+          game_key: gameKey,
+          title: game.label,
+          cover: game.cover,
+          status,
+          rating,
+          favorite,
+        });
+        error = retry.error;
+      }
+
+      if (error) {
+        saveGameLocally({
+          id: String(Date.now()),
+          gameKey,
+          steamAppId: game.steamId || null,
+          title: game.label,
+          cover: game.cover,
+          status,
+          rating,
+          favorite,
+        });
+        setFeedFeedback(`Supabase recusou (${error.message}). Jogo salvo localmente para não perder.`, "warn");
+      } else {
+        const { data: authData } = await sb.auth.getUser();
+        if (authData.user) await syncSupabaseState(authData.user);
+        setFeedFeedback("Jogo adicionado com sucesso!", "warn");
+      }
+    } else {
+      saveGameLocally({
+        id: String(Date.now()),
+        gameKey,
+        steamAppId: game.steamId || null,
+        title: game.label,
+        cover: game.cover,
+        status,
+        rating,
+        favorite,
+      });
+      setFeedFeedback("Jogo adicionado no modo local.", "warn");
+    }
+
+    event.target.reset();
+    setSelectedGame(GAME_CATALOG[0] || null);
+    renderProfileAndFeed();
+  } finally {
+    isSubmittingGame = false;
+    if (submitBtn) submitBtn.disabled = false;
+  }
 }
 
 async function toggleFavorite(id) {
@@ -577,7 +711,10 @@ async function toggleFavorite(id) {
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
     const { error } = await sb.from("user_games").update({ favorite: !current.favorite }).eq("id", id);
-    if (error) return;
+    if (error) {
+      setFeedFeedback(`Erro ao favoritar: ${error.message}`, "error");
+      return;
+    }
     const { data: authData } = await sb.auth.getUser();
     if (authData.user) await syncSupabaseState(authData.user);
   } else {
@@ -597,7 +734,10 @@ async function removeGame(id) {
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
     const { error } = await sb.from("user_games").delete().eq("id", id);
-    if (error) return;
+    if (error) {
+      setFeedFeedback(`Erro ao remover: ${error.message}`, "error");
+      return;
+    }
     const { data: authData } = await sb.auth.getUser();
     if (authData.user) await syncSupabaseState(authData.user);
   } else {
