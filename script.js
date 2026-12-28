@@ -83,6 +83,13 @@ const GAME_CATALOG = [
   { key: "CONTROL", label: "Control Ultimate Edition", steamId: 870780, local: "assets/control.png" },
   { key: "DAYS_GONE", label: "Days Gone", steamId: 1259420, local: "assets/days_gone.png" },
   { key: "HORIZON_FW", label: "Horizon Forbidden West Complete Edition", steamId: 2420110, local: "assets/horizon_fw.png" },
+  // Uncharted
+  { key: "UNCHARTED_LOTC", label: "UNCHARTED: Legacy of Thieves Collection", steamId: 1659420, local: "assets/uncharted_lotc.png" },
+  { key: "UNCHARTED_1", label: "Uncharted: Drake's Fortune", steamId: null, local: "assets/uncharted1.png" },
+  { key: "UNCHARTED_2", label: "Uncharted 2: Among Thieves", steamId: null, local: "assets/uncharted2.png" },
+  { key: "UNCHARTED_3", label: "Uncharted 3: Drake's Deception", steamId: null, local: "assets/uncharted3.png" },
+  { key: "UNCHARTED_4", label: "Uncharted 4: A Thief's End", steamId: 1659420, local: "assets/uncharted4.png" },
+  { key: "UNCHARTED_LL", label: "Uncharted: The Lost Legacy", steamId: 1659420, local: "assets/uncharted_ll.png" },
 
   // Resident Evil e terror
   { key: "RE2R", label: "Resident Evil 2", steamId: 883710, local: "assets/re2r.png" },
