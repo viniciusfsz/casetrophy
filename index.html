@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>TrophyCase — Plataforma Gamer</title>
+
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="logo.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="bg-collage" aria-hidden="true">
+    <div class="game-slice"></div>
+    <div class="game-slice"></div>
+    <div class="game-slice"></div>
+    <div class="game-slice"></div>
+    <div class="game-slice"></div>
+    <div class="game-slice"></div>
+    <div class="game-slice"></div>
+    <div class="game-slice"></div>
+    <div class="game-slice"></div>
+    <div class="game-slice"></div>
+  </div>
+  <div class="overlay" aria-hidden="true"></div>
+
+  <main class="container">
+    <header class="app-header">
+      <div class="logo-box">
+        <img
+          src="logo.png"
+          alt="Logo TrophyCase"
+          class="logo-icon"
+          onerror="this.style.display='none'"
+        >
+        <span class="logo-text">TrophyCase</span>
+      </div>
+
+      <nav id="nav-actions" class="hidden" aria-label="Navegação principal">
+        <button type="button" onclick="switchTab('profile')" class="nav-btn active">Perfil</button>
+        <button type="button" onclick="switchTab('feed')" class="nav-btn">Registrar / Feed</button>
+        <button type="button" onclick="logout()" class="nav-btn logout-btn">Sair</button>
+      </nav>
+    </header>
+
+    <section id="auth-section" class="card" aria-label="Autenticação">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" onclick="toggleAuth('login')" class="tab-btn active" id="btn-tab-login">Entrar</button>
+        <button type="button" role="tab" aria-selected="false" onclick="toggleAuth('register')" class="tab-btn" id="btn-tab-register">Criar Conta</button>
+      </div>
+
+      <div id="auth-feedback" class="auth-feedback hidden" role="alert"></div>
+
+      <form id="form-login" onsubmit="handleLogin(event)" class="form-panel active">
+        <h2>Acessar TrophyCase</h2>
+        <label for="login-identifier" class="sr-only">E-mail</label>
+        <input type="email" id="login-identifier" autocomplete="email" placeholder="E-mail" required>
+        <label for="login-pass" class="sr-only">Senha</label>
+        <input type="password" id="login-pass" autocomplete="current-password" placeholder="Senha" required>
+        <button type="submit" id="btn-login-submit" class="cta-btn">Entrar</button>
+      </form>
+
+      <form id="form-register" onsubmit="handleRegister(event)" class="form-panel hidden">
+        <h2>Criar Conta Gamer</h2>
+        <label for="reg-nick" class="sr-only">Nickname</label>
+        <input type="text" id="reg-nick" autocomplete="nickname" placeholder="Nickname" required>
+        <label for="reg-email" class="sr-only">E-mail</label>
+        <input type="email" id="reg-email" autocomplete="email" placeholder="E-mail" required>
+        <label for="reg-pass" class="sr-only">Senha</label>
+        <input type="password" id="reg-pass" autocomplete="new-password" placeholder="Senha (mín. 6 caracteres)" minlength="6" required>
+
+        <div class="avatar-picker-block">
+          <div class="avatar-picker-header">
+            <span>Escolha o personagem da foto de perfil</span>
+            <span id="reg-avatar-label" class="avatar-picker-label">Joel (TLOU I)</span>
+          </div>
+          <input type="hidden" id="reg-avatar" value="JOEL">
+          <div id="reg-avatar-grid" class="avatar-picker-grid-6" role="radiogroup" aria-label="Fotos de perfil de personagens"></div>
+        </div>
+
+        <button type="submit" id="btn-register-submit" class="cta-btn">Criar e Acessar</button>
+      </form>
+
+      <button type="button" id="btn-local-fallback" class="nav-btn hidden" onclick="continueInLocalMode()">
+        Continuar no modo local
+      </button>
+    </section>
+
+    <section id="profile-section" class="card hidden" aria-label="Perfil do jogador">
+      <div class="profile-banner">
+        <div class="avatar-circle" id="profile-avatar">
+          <img
+            src="assets/chars/joel.png"
+            alt="Avatar do personagem"
+            onerror="this.onerror=null;this.src='data:image/svg+xml;charset=UTF-8,'+encodeURIComponent('<svg xmlns=&quot;http://www.w3.org/2000/svg&quot; width=&quot;240&quot; height=&quot;240&quot;><rect width=&quot;240&quot; height=&quot;240&quot; rx=&quot;120&quot; fill=&quot;#2d4a3e&quot;/><text x=&quot;120&quot; y=&quot;136&quot; text-anchor=&quot;middle&quot; font-family=&quot;Arial,sans-serif&quot; font-size=&quot;64&quot; font-weight=&quot;700&quot; fill=&quot;#fff&quot;>JM</text></svg>')"
+          >
+        </div>
+        <div class="profile-meta">
+          <h2 id="profile-nick-display">Jogador</h2>
+          <p id="profile-platform-display">Joel (TLOU I)</p>
+        </div>
+      </div>
+
+      <div class="stats-row">
+        <div class="stat-card">
+          <span class="stat-val" id="stat-zerados">0</span>
+          <span class="stat-label">Zerados</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-val" id="stat-nota">0</span>
+          <span class="stat-label">Nota Média</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-val" id="stat-trofeus">0</span>
+          <span class="stat-label">Platinas</span>
+        </div>
+      </div>
+
+      <div class="profile-subtabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" class="subtab-btn active" id="subtab-favorites" onclick="switchProfileSubtab('favorites')">
+          ⭐ Jogos Favoritos
+        </button>
+        <button type="button" role="tab" aria-selected="false" class="subtab-btn" id="subtab-completed" onclick="switchProfileSubtab('completed')">
+          ✅ Jogos Zerados
+        </button>
+      </div>
+
+      <div id="favorites-panel" class="subtab-panel">
+        <div id="favorites-grid" class="covers-grid"></div>
+      </div>
+
+      <div id="completed-panel" class="subtab-panel hidden">
+        <div class="filter-bar">
+          <select id="profile-status-filter" onchange="renderProfileAndFeed()" aria-label="Filtrar por conclusão">
+            <option value="ALL">Todos os status</option>
+            <option value="PLATINUM">🏆 Platina</option>
+            <option value="STORY">✅ Zerado (História)</option>
+            <option value="FUN">😄 Zerado por diversão</option>
+            <option value="HUNDRED">💯 100% Conquistas</option>
+          </select>
+        </div>
+        <div id="completed-grid" class="covers-grid"></div>
+      </div>
+    </section>
+
+    <section id="feed-section" class="card hidden" aria-label="Registrar e gerenciar jogos">
+      <h3>Registrar Jogo</h3>
+      <form onsubmit="addGame(event)" class="game-form">
+        <div class="game-picker">
+          <input
+            type="search"
+            id="game-search"
+            placeholder="Pesquisar qualquer jogo da Steam (ex: Resident Evil 3, 21690)..."
+            aria-label="Pesquisar jogo da Steam"
+            autocomplete="off"
+            required
+          >
+          <input type="hidden" id="game-selected-key">
+          <div id="game-results" class="game-results hidden" role="listbox" aria-label="Resultados da Steam"></div>
+          <div id="game-selected-badge" class="game-selected-badge hidden"></div>
+        </div>
+
+        <input
+          type="text"
+          id="game-custom-steam"
+          placeholder="Opcional: Steam App ID ou URL (ex: 952060 ou store.steampowered.com/app/952060)"
+          aria-label="Steam App ID ou URL"
+        >
+
+        <div class="select-group-3">
+          <select id="game-status" aria-label="Tipo de conclusão">
+            <option value="PLATINUM">🏆 Platina</option>
+            <option value="STORY">✅ Zerado (História)</option>
+            <option value="FUN">😄 Zerado por diversão</option>
+            <option value="HUNDRED">💯 100% Conquistas</option>
+          </select>
+
+          <label for="game-rating" class="sr-only">Nota de 1 a 10</label>
+          <input type="number" id="game-rating" min="1" max="10" step="0.1" placeholder="Nota (1-10)" required>
+
+          <label class="fav-toggle">
+            <input type="checkbox" id="game-favorite">
+            <span>⭐ Favorito</span>
+          </label>
+        </div>
+
+        <button type="submit" class="cta-btn">Adicionar ao Perfil e Feed</button>
+      </form>
+
+      <div class="feed-list" id="feed-list"></div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="script.js"></script>
+</body>
+</html>
