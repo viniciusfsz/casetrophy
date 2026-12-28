@@ -8,7 +8,7 @@ const STORAGE_FORCE_LOCAL_KEY = "trophycase_force_local_v1";
 const STATUS_LABELS = {
   PLATINUM: "🏆 Platina",
   STORY: "✅ Zerado (História)",
-  FUN: "😄 Zerado por diversão",
+  FUN: "⭐️ Favorito",
   HUNDRED: "💯 100% Conquistas",
 };
 
