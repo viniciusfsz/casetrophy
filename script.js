@@ -1,6 +1,46 @@
-import fs from "node:fs";
+const SUPABASE_URL = "https://gqkwgewrrkeqjtdxfbjx.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_5qyXR_WmWqBvjonPgMzBbQ_Z1M34TYM";
 
-const BASE_GAMES = [
+const STORAGE_USERS_KEY = "trophycase_users_v2";
+const STORAGE_SESSION_KEY = "trophycase_session_v2";
+const STORAGE_FORCE_LOCAL_KEY = "trophycase_force_local_v1";
+
+const STATUS_LABELS = {
+  PLATINUM: "🏆 Platina",
+  STORY: "✅ Zerado (História)",
+  FUN: "😄 Zerado por diversão",
+  HUNDRED: "💯 100% Conquistas",
+};
+
+function makeCharFallback(initials, bg1, bg2) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="240" height="240" rx="28" fill="url(#g)"/><circle cx="120" cy="92" r="42" fill="rgba(255,255,255,0.22)"/><path d="M44 218c8-44 40-68 76-68s68 24 76 68" fill="rgba(255,255,255,0.22)"/><text x="120" y="212" text-anchor="middle" font-family="Arial,sans-serif" font-size="28" font-weight="700" fill="#fff">${initials}</text></svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+const AVATAR_PRESETS = [
+  { key: "JOEL", label: "Joel (TLOU I)", gameKey: "TLOU1", src: "assets/chars/joel.png", fallback: makeCharFallback("JM", "#2d4a3e", "#0e1915") },
+  { key: "ELLIE", label: "Ellie (TLOU II)", gameKey: "TLOU2", src: "assets/chars/ellie.png", fallback: makeCharFallback("EW", "#59222b", "#1d0b0e") },
+  { key: "ARTHUR", label: "Arthur (RDR 2)", gameKey: "RDR2", src: "assets/chars/arthur.png", fallback: makeCharFallback("AM", "#6b3e1e", "#1f1209") },
+  { key: "JOHN", label: "John (RDR 1)", gameKey: "RDR1", src: "assets/chars/john.png", fallback: makeCharFallback("JM", "#4f3422", "#1a1009") },
+  { key: "CJ", label: "CJ (GTA SA)", gameKey: "GTASA", src: "assets/chars/cj.png", fallback: makeCharFallback("CJ", "#22577a", "#0d1f2d") },
+  { key: "TOMMY", label: "Tommy (Vice City)", gameKey: "GTAVC", src: "assets/chars/tommy.png", fallback: makeCharFallback("TV", "#b5179e", "#2b0933") },
+  { key: "CLAUDE", label: "Claude (GTA III)", gameKey: "GTA3", src: "assets/chars/claude.png", fallback: makeCharFallback("CL", "#3b4252", "#11141a") },
+  { key: "NIKO", label: "Niko (GTA IV)", gameKey: "GTA4", src: "assets/chars/niko.png", fallback: makeCharFallback("NB", "#4c566a", "#141820") },
+  { key: "MICHAEL", label: "Michael (GTA V)", gameKey: "GTA5", src: "assets/chars/michael.png", fallback: makeCharFallback("MD", "#2b5876", "#0f1c26") },
+  { key: "GERALT", label: "Geralt (Witcher 3)", gameKey: "WITCHER3", src: "assets/chars/geralt.png", fallback: makeCharFallback("GW", "#3a3f4b", "#13161c") },
+  { key: "V", label: "V (Cyberpunk)", gameKey: "CP2077", src: "assets/chars/v.png", fallback: makeCharFallback("V", "#f7d51d", "#292204") },
+  { key: "KRATOS", label: "Kratos (GoW)", gameKey: "GOWR", src: "assets/chars/kratos.png", fallback: makeCharFallback("KR", "#8b1e24", "#240709") },
+  { key: "PETER", label: "Peter Parker", gameKey: "SPIDERMAN2", src: "assets/chars/peter.png", fallback: makeCharFallback("PP", "#b91c1c", "#1d0707") },
+  { key: "JIN", label: "Jin (Tsushima)", gameKey: "GOT", src: "assets/chars/jin.png", fallback: makeCharFallback("JS", "#991b1b", "#1c0808") },
+  { key: "LEON", label: "Leon (RE4)", gameKey: "RE4", src: "assets/chars/leon.png", fallback: makeCharFallback("LK", "#1f2937", "#0b0f17") },
+  { key: "DOVAHKIIN", label: "Dovahkiin (Skyrim)", gameKey: "SKYRIM", src: "assets/chars/dovahkiin.png", fallback: makeCharFallback("DB", "#374151", "#111827") },
+];
+
+const AVATAR_MAP = Object.fromEntries(AVATAR_PRESETS.map((a) => [a.key, a]));
+
+// Catálogo manual base (e fallback caso games-catalog.json não exista)
+const GAME_CATALOG = [
+  // Top / Mais jogados e atuais da Steam
   { key: "CS2", label: "Counter-Strike 2", steamId: 730, local: "assets/cs2.png" },
   { key: "DOTA2", label: "Dota 2", steamId: 570, local: "assets/dota2.png" },
   { key: "PUBG", label: "PUBG: BATTLEGROUNDS", steamId: 578080, local: "assets/pubg.png" },
@@ -23,6 +63,8 @@ const BASE_GAMES = [
   { key: "DEADLOCK", label: "Deadlock", steamId: 1422450, local: "assets/deadlock.png" },
   { key: "GTA5ENH", label: "Grand Theft Auto V Enhanced", steamId: 3240220, local: "assets/gta5enh.png" },
   { key: "DOW4", label: "Warhammer 40,000: Dawn of War IV", steamId: 2272360, local: "assets/dow4.png" },
+
+  // Ação, aventura e mundo aberto
   { key: "RDR2", label: "Red Dead Redemption 2", steamId: 1174180, local: "assets/rdr2.png" },
   { key: "RDR1", label: "Red Dead Redemption", steamId: 2668510, local: "assets/rdr1.png" },
   { key: "GTA5", label: "Grand Theft Auto V", steamId: 271590, local: "assets/gta5.png" },
@@ -41,6 +83,8 @@ const BASE_GAMES = [
   { key: "CONTROL", label: "Control Ultimate Edition", steamId: 870780, local: "assets/control.png" },
   { key: "DAYS_GONE", label: "Days Gone", steamId: 1259420, local: "assets/days_gone.png" },
   { key: "HORIZON_FW", label: "Horizon Forbidden West Complete Edition", steamId: 2420110, local: "assets/horizon_fw.png" },
+
+  // Resident Evil e terror
   { key: "RE2R", label: "Resident Evil 2", steamId: 883710, local: "assets/re2r.png" },
   { key: "RE3R", label: "Resident Evil 3", steamId: 952060, local: "assets/re3r.png" },
   { key: "RE4", label: "Resident Evil 4", steamId: 2050650, local: "assets/re4.png" },
@@ -52,6 +96,8 @@ const BASE_GAMES = [
   { key: "ALANWAKE2", label: "Alan Wake 2", steamId: 108710, local: "assets/alanwake2.png" },
   { key: "LETHAL_COMPANY", label: "Lethal Company", steamId: 1966720, local: "assets/lethal_company.png" },
   { key: "PHASMOPHOBIA", label: "Phasmophobia", steamId: 739630, local: "assets/phasmophobia.png" },
+
+  // Soulslike e RPG
   { key: "ELDENRING", label: "Elden Ring", steamId: 1245620, local: "assets/eldenring.png" },
   { key: "BG3", label: "Baldur's Gate 3", steamId: 1086940, local: "assets/bg3.png" },
   { key: "SKYRIM", label: "The Elder Scrolls V: Skyrim Special Edition", steamId: 489830, local: "assets/skyrim.png" },
@@ -62,6 +108,8 @@ const BASE_GAMES = [
   { key: "ARMOREDCORE6", label: "ARMORED CORE VI FIRES OF RUBICON", steamId: 1888160, local: "assets/ac6.png" },
   { key: "P5R", label: "Persona 5 Royal", steamId: 1687950, local: "assets/p5r.png" },
   { key: "MH_WORLD", label: "Monster Hunter: World", steamId: 582010, local: "assets/mh_world.png" },
+
+  // Indie, roguelike, sobrevivência e multiplayer
   { key: "HOLLOWKNIGHT", label: "Hollow Knight", steamId: 367520, local: "assets/hollowknight.png" },
   { key: "HADES2", label: "Hades II", steamId: 1145350, local: "assets/hades2.png" },
   { key: "HADES1", label: "Hades", steamId: 1145360, local: "assets/hades1.png" },
@@ -82,37 +130,715 @@ const BASE_GAMES = [
   { key: "VAMPIRESURVIVORS", label: "Vampire Survivors", steamId: 1794680, local: "assets/vampire_survivors.png" },
   { key: "DEEP_ROCK", label: "Deep Rock Galactic", steamId: 548430, local: "assets/deep_rock.png" },
   { key: "RAINBOW_SIX", label: "Tom Clancy's Rainbow Six Siege", steamId: 359550, local: "assets/r6.png" },
-];
 
-// Se você tiver um arquivo steam_apps.json local (ex: [{ appid, name }]), ele prioriza nomes reais.
-let steamDump = [];
-if (fs.existsSync("./steam_apps.json")) {
-  steamDump = JSON.parse(fs.readFileSync("./steam_apps.json", "utf8"));
-}
+  // FPS, táticos e multiplayer (extra)
+  { key: "TEAM_FORTRESS_2", label: "Team Fortress 2", steamId: 440, local: "assets/tf2.png" },
+  { key: "LEFT4DEAD2", label: "Left 4 Dead 2", steamId: 550, local: "assets/l4d2.png" },
+  { key: "PORTAL2", label: "Portal 2", steamId: 620, local: "assets/portal2.png" },
+  { key: "GARRYS_MOD", label: "Garry's Mod", steamId: 4000, local: "assets/gmod.png" },
+  { key: "PAYDAY2", label: "PAYDAY 2", steamId: 218620, local: "assets/payday2.png" },
+  { key: "OVERWATCH2", label: "Overwatch 2", steamId: 2357570, local: "assets/ow2.png" },
+  { key: "COD_HQ", label: "Call of Duty", steamId: 1938090, local: "assets/cod.png" },
+  { key: "DOOM_ETERNAL", label: "DOOM Eternal", steamId: 782330, local: "assets/doom_eternal.png" },
+  { key: "DOOM_DARK_AGES", label: "DOOM: The Dark Ages", steamId: 3017860, local: "assets/doom_dark_ages.png" },
+  { key: "HALO_MCC", label: "Halo: The Master Chief Collection", steamId: 976730, local: "assets/halo_mcc.png" },
+  { key: "ULTRAKILL", label: "ULTRAKILL", steamId: 1229490, local: "assets/ultrakill.png" },
+  { key: "READY_OR_NOT", label: "Ready or Not", steamId: 1144200, local: "assets/ready_or_not.png" },
+  { key: "ESCAPE_FROM_DUCKOV", label: "Escape from Duckov", steamId: 3167020, local: "assets/duckov.png" },
 
-const catalog = BASE_GAMES.map((g) => ({
+  // RPG, estratégia e simulação (extra)
+  { key: "FALLOUT_NV", label: "Fallout: New Vegas", steamId: 22380, local: "assets/fnv.png" },
+  { key: "FALLOUT4", label: "Fallout 4", steamId: 377160, local: "assets/fo4.png" },
+  { key: "CIV6", label: "Sid Meier's Civilization VI", steamId: 289070, local: "assets/civ6.png" },
+  { key: "CIV7", label: "Sid Meier's Civilization VII", steamId: 1295660, local: "assets/civ7.png" },
+  { key: "HOI4", label: "Hearts of Iron IV", steamId: 394360, local: "assets/hoi4.png" },
+  { key: "RIMWORLD", label: "RimWorld", steamId: 294100, local: "assets/rimworld.png" },
+  { key: "FACTORIO", label: "Factorio", steamId: 427520, local: "assets/factorio.png" },
+  { key: "SATISFACTORY", label: "Satisfactory", steamId: 526870, local: "assets/satisfactory.png" },
+  { key: "PROJECT_ZOMBOID", label: "Project Zomboid", steamId: 108600, local: "assets/pz.png" },
+  { key: "SUBNAUTICA", label: "Subnautica", steamId: 264710, local: "assets/subnautica.png" },
+  { key: "NO_MANS_SKY", label: "No Man's Sky", steamId: 275850, local: "assets/nms.png" },
+  { key: "YAKUZA0", label: "Yakuza 0", steamId: 638970, local: "assets/yakuza0.png" },
+  { key: "LIKE_A_DRAGON_IW", label: "Like a Dragon: Infinite Wealth", steamId: 2072450, local: "assets/lad_iw.png" },
+  { key: "METAPHOR", label: "Metaphor: ReFantazio", steamId: 2679460, local: "assets/metaphor.png" },
+
+  // Luta, corrida e esportes (extra)
+  { key: "TEKKEN8", label: "TEKKEN 8", steamId: 1778820, local: "assets/tekken8.png" },
+  { key: "SF6", label: "Street Fighter 6", steamId: 1364780, local: "assets/sf6.png" },
+  { key: "MK1", label: "Mortal Kombat 1", steamId: 1971870, local: "assets/mk1.png" },
+  { key: "ASSETTO_CORSA", label: "Assetto Corsa", steamId: 244210, local: "assets/ac.png" },
+  { key: "FH5", label: "Forza Horizon 5", steamId: 1551360, local: "assets/fh5.png" },
+  { key: "EA_FC_26", label: "EA SPORTS FC 26", steamId: 3405690, local: "assets/fc26.png" },
+
+  // Indie, plataforma e coop (extra)
+  { key: "SILKSONG", label: "Hollow Knight: Silksong", steamId: 1030300, local: "assets/silksong.png" },
+  { key: "CELESTE", label: "Celeste", steamId: 504230, local: "assets/celeste.png" },
+  { key: "OUTER_WILDS", label: "Outer Wilds", steamId: 753640, local: "assets/outer_wilds.png" },
+  { key: "IT_TAKES_TWO", label: "It Takes Two", steamId: 1426210, local: "assets/it_takes_two.png" },
+  { key: "CUPHEAD", label: "Cuphead", steamId: 268910, local: "assets/cuphead.png" },
+  { key: "REPO", label: "R.E.P.O.", steamId: 3241660, local: "assets/repo.png" },
+  { key: "PEAK", label: "PEAK", steamId: 3527290, local: "assets/peak.png" },
+  { key: "SCHEDULE1", label: "Schedule I", steamId: 3164500, local: "assets/schedule1.png" },
+  { key: "BLUE_PRINCE", label: "Blue Prince", steamId: 1569580, local: "assets/blue_prince.png" },
+].map((g) => ({
   ...g,
   fallback: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${g.steamId}/header.jpg`,
   cover: g.local || `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${g.steamId}/header.jpg`,
 }));
 
-const usedIds = new Set(catalog.map((g) => Number(g.steamId)));
+const GAME_MAP = Object.fromEntries(GAME_CATALOG.map((g) => [g.key, g]));
 
-for (const item of steamDump) {
-  if (catalog.length >= 1000) break;
-  const appId = Number(item.appid ?? item.app_id);
-  const name = String(item.name || "").trim();
-  if (!appId || !name || usedIds.has(appId)) continue;
-  usedIds.add(appId);
-  catalog.push({
-    key: `STEAM_${appId}`,
-    label: name,
-    steamId: appId,
+const hasSupabaseConfig =
+  SUPABASE_URL.startsWith("https://") &&
+  SUPABASE_ANON_KEY.trim().length > 0 &&
+  Boolean(window.supabase?.createClient);
+
+const sbClient = hasSupabaseConfig
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
+function isLocalForced() {
+  return localStorage.getItem(STORAGE_FORCE_LOCAL_KEY) === "1";
+}
+
+function getActiveSupabase() {
+  return sbClient && !isLocalForced() ? sbClient : null;
+}
+
+let activeSessionState = {
+  mode: getActiveSupabase() ? "supabase" : "local",
+  user: null,
+  games: [],
+};
+
+let pendingDraftRegister = null;
+let isSubmittingGame = false;
+
+function resolveGameEntry(gameKey, title = "", cover = "") {
+  if (GAME_MAP[gameKey]) return GAME_MAP[gameKey];
+  return {
+    key: gameKey || "GAME",
+    label: title || gameKey || "Jogo",
     local: null,
-    fallback: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
-    cover: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
+    fallback: cover || "",
+    cover: cover || "",
+  };
+}
+
+function setAuthFeedback(message, type = "error", showLocalFallback = false) {
+  const el = document.getElementById("auth-feedback");
+  const fallbackBtn = document.getElementById("btn-local-fallback");
+  if (fallbackBtn) fallbackBtn.classList.toggle("hidden", !showLocalFallback);
+  if (!el) return;
+  if (!message) {
+    el.textContent = "";
+    el.className = "auth-feedback hidden";
+    return;
+  }
+  el.textContent = message;
+  el.className = `auth-feedback ${type}`;
+}
+
+function setFeedFeedback(message, type = "error") {
+  const el = document.getElementById("feed-feedback");
+  if (!el) return;
+  if (!message) {
+    el.textContent = "";
+    el.className = "auth-feedback hidden";
+    return;
+  }
+  el.textContent = message;
+  el.className = `auth-feedback ${type}`;
+}
+
+function isRateLimitError(error) {
+  const msg = String(error?.message || error || "").toLowerCase();
+  return error?.status === 429 || msg.includes("rate limit") || msg.includes("too many requests");
+}
+
+function formatAuthError(error) {
+  if (isRateLimitError(error)) {
+    return "Limite de envio de e-mails atingido no Supabase. Desative 'Confirm email' em Authentication > Providers > Email ou use o modo local.";
+  }
+  return error?.message || "Não foi possível concluir a autenticação.";
+}
+
+function escapeHtml(text) {
+  const div = document.createElement("div");
+  div.textContent = String(text ?? "");
+  return div.innerHTML;
+}
+
+function escapeAttr(text) {
+  return escapeHtml(text).replace(/"/g, "&quot;");
+}
+
+function selectAvatarPreset(key) {
+  const preset = AVATAR_MAP[key] || AVATAR_PRESETS[0];
+  document.getElementById("reg-avatar").value = preset.key;
+  document.getElementById("reg-avatar-label").textContent = preset.label;
+  document.querySelectorAll("#reg-avatar-grid .avatar-option").forEach((btn) => {
+    const active = btn.dataset.key === preset.key;
+    btn.classList.toggle("selected", active);
+    btn.setAttribute("aria-checked", String(active));
   });
 }
 
-fs.writeFileSync("./games-catalog.json", JSON.stringify(catalog, null, 2));
-console.log(`Gerados ${catalog.length} jogos em games-catalog.json`);
+function renderAvatarPicker() {
+  const grid = document.getElementById("reg-avatar-grid");
+  if (!grid) return;
+  const currentKey = document.getElementById("reg-avatar")?.value || AVATAR_PRESETS[0].key;
+  grid.innerHTML = AVATAR_PRESETS.map((a) => {
+    const selected = a.key === currentKey;
+    return `
+      <button type="button" role="radio" aria-checked="${selected}" data-key="${escapeAttr(a.key)}"
+        class="avatar-option ${selected ? "selected" : ""}" onclick="selectAvatarPreset('${escapeAttr(a.key)}')"
+        title="${escapeAttr(a.label)}">
+        <img src="${escapeAttr(a.src)}" alt="${escapeAttr(a.label)}" loading="lazy"
+          data-fb="${escapeAttr(a.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
+        <span>${escapeHtml(a.label)}</span>
+      </button>
+    `;
+  }).join("");
+}
+
+function populateGameSelect(filterText = "") {
+  const select = document.getElementById("game-select");
+  if (!select) return;
+
+  const previous = select.value;
+  const q = filterText.trim().toLowerCase();
+  const filtered = q
+    ? GAME_CATALOG.filter((g) => g.label.toLowerCase().includes(q) || String(g.steamId || "").includes(q))
+    : GAME_CATALOG;
+
+  const list = (filtered.length ? filtered : GAME_CATALOG).slice(0, 150);
+  select.innerHTML = list
+    .map((g) => `<option value="${escapeAttr(g.key)}">${escapeHtml(g.label)}</option>`)
+    .join("");
+
+  if (list.some((g) => g.key === previous)) {
+    select.value = previous;
+  } else if (list[0]) {
+    select.value = list[0].key;
+  }
+}
+
+function setupManualGameFilter() {
+  const filterInput = document.getElementById("game-filter");
+  populateGameSelect("");
+  if (!filterInput) return;
+  filterInput.addEventListener("input", () => {
+    populateGameSelect(filterInput.value);
+  });
+}
+
+async function loadManualCatalogJson() {
+  try {
+    const res = await fetch("./games-catalog.json", { cache: "no-store" });
+    if (!res.ok) return;
+    const list = await res.json();
+    if (!Array.isArray(list) || !list.length) return;
+
+    GAME_CATALOG.length = 0;
+    for (const item of list) {
+      if (!item?.key || !item?.label) continue;
+      const steamId = item.steamId ? Number(item.steamId) : null;
+      const fallback = steamId
+        ? `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${steamId}/header.jpg`
+        : (item.fallback || "");
+      const entry = {
+        key: String(item.key),
+        label: String(item.label),
+        steamId,
+        local: item.local || null,
+        fallback,
+        cover: item.local || fallback,
+      };
+      GAME_CATALOG.push(entry);
+      GAME_MAP[entry.key] = entry;
+    }
+    populateGameSelect(document.getElementById("game-filter")?.value || "");
+  } catch {
+    // Mantém o GAME_CATALOG embutido se o JSON ainda não estiver na pasta
+  }
+}
+
+function setSliceBackground(el, url) {
+  if (!url) return;
+  el.style.backgroundImage = `linear-gradient(180deg, rgba(8, 9, 12, 0.35), rgba(8, 9, 12, 0.9)), url("${url}")`;
+  el.style.backgroundSize = "cover";
+  el.style.backgroundPosition = "center";
+}
+
+function applyBackgroundCovers() {
+  const slices = Array.from(document.querySelectorAll(".bg-collage .game-slice"));
+  slices.forEach((el, idx) => {
+    const game = GAME_CATALOG[idx % GAME_CATALOG.length];
+    if (!game) return;
+    const primary = game.local || game.fallback;
+    const probe = new Image();
+    probe.onload = () => setSliceBackground(el, primary);
+    probe.onerror = () => setSliceBackground(el, game.fallback);
+    probe.src = primary;
+  });
+}
+
+function getUsers() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_USERS_KEY)) || []; } catch { return []; }
+}
+function saveUsers(users) { localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(users)); }
+function getSessionEmail() { return localStorage.getItem(STORAGE_SESSION_KEY); }
+function setSessionEmail(email) {
+  if (email) localStorage.setItem(STORAGE_SESSION_KEY, email);
+  else localStorage.removeItem(STORAGE_SESSION_KEY);
+}
+
+function toggleAuth(mode) {
+  setAuthFeedback("");
+  const isLogin = mode === "login";
+  document.getElementById("btn-tab-login")?.classList.toggle("active", isLogin);
+  document.getElementById("btn-tab-register")?.classList.toggle("active", !isLogin);
+  document.getElementById("form-login")?.classList.toggle("hidden", !isLogin);
+  document.getElementById("form-register")?.classList.toggle("hidden", isLogin);
+}
+
+function switchTab(tab) {
+  setFeedFeedback("");
+  const isProfile = tab === "profile";
+  document.getElementById("profile-section")?.classList.toggle("hidden", !isProfile);
+  document.getElementById("feed-section")?.classList.toggle("hidden", isProfile);
+  const btns = document.querySelectorAll("#nav-actions .nav-btn:not(.logout-btn)");
+  btns[0]?.classList.toggle("active", isProfile);
+  btns[1]?.classList.toggle("active", !isProfile);
+}
+
+function switchProfileSubtab(subtab) {
+  const isFav = subtab === "favorites";
+  document.getElementById("subtab-favorites")?.classList.toggle("active", isFav);
+  document.getElementById("subtab-completed")?.classList.toggle("active", !isFav);
+  document.getElementById("favorites-panel")?.classList.toggle("hidden", !isFav);
+  document.getElementById("completed-panel")?.classList.toggle("hidden", isFav);
+}
+
+async function continueInLocalMode() {
+  localStorage.setItem(STORAGE_FORCE_LOCAL_KEY, "1");
+  const draft = pendingDraftRegister || {
+    nick: document.getElementById("reg-nick")?.value.trim() || "Jogador",
+    email: (document.getElementById("reg-email")?.value.trim() || "jogador@local.test").toLowerCase(),
+    pass: document.getElementById("reg-pass")?.value || "123456",
+    badge: document.getElementById("reg-avatar")?.value || AVATAR_PRESETS[0].key,
+  };
+  const preset = AVATAR_MAP[draft.badge] || AVATAR_PRESETS[0];
+  const users = getUsers();
+  if (!users.some((u) => u.email === draft.email)) {
+    users.push({ nick: draft.nick, email: draft.email, pass: draft.pass, platform: preset.label, badge: preset.key, games: [] });
+    saveUsers(users);
+  }
+  setSessionEmail(draft.email);
+  await syncLocalState();
+  renderAuthenticatedUI();
+  switchTab("profile");
+}
+
+async function handleRegister(event) {
+  event.preventDefault();
+  setAuthFeedback("");
+  const submitBtn = document.getElementById("btn-register-submit");
+  const nick = document.getElementById("reg-nick").value.trim();
+  const email = document.getElementById("reg-email").value.trim().toLowerCase();
+  const pass = document.getElementById("reg-pass").value;
+  const preset = AVATAR_MAP[document.getElementById("reg-avatar").value] || AVATAR_PRESETS[0];
+  pendingDraftRegister = { nick, email, pass, badge: preset.key };
+  if (submitBtn) submitBtn.disabled = true;
+
+  try {
+    const sb = getActiveSupabase();
+    if (sb) {
+      const { data, error } = await sb.auth.signUp({
+        email, password: pass, options: { data: { nick, platform: preset.label, badge: preset.key } },
+      });
+      if (error) {
+        setAuthFeedback(formatAuthError(error), "error", isRateLimitError(error));
+        return;
+      }
+      let session = data.session;
+      if (!session) {
+        const loginRes = await sb.auth.signInWithPassword({ email, password: pass });
+        if (loginRes.error) {
+          setAuthFeedback("Conta criada. Confirme o e-mail ou desative 'Confirm email' no Supabase.", "warn", false);
+          return;
+        }
+        session = loginRes.data.session;
+      }
+      const authUser = session?.user || data.user;
+      if (authUser) {
+        await sb.from("profiles").upsert({ id: authUser.id, nick, platform: preset.label, badge: preset.key });
+        await syncSupabaseState(authUser);
+        renderAuthenticatedUI();
+        switchTab("profile");
+      }
+      return;
+    }
+    await continueInLocalMode();
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+async function handleLogin(event) {
+  event.preventDefault();
+  setAuthFeedback("");
+  const submitBtn = document.getElementById("btn-login-submit");
+  const identifier = document.getElementById("login-identifier").value.trim().toLowerCase();
+  const pass = document.getElementById("login-pass").value;
+  if (submitBtn) submitBtn.disabled = true;
+
+  try {
+    const sb = getActiveSupabase();
+    if (sb) {
+      const { data, error } = await sb.auth.signInWithPassword({ email: identifier, password: pass });
+      if (error) {
+        setAuthFeedback(formatAuthError(error), "error", isRateLimitError(error));
+        return;
+      }
+      await syncSupabaseState(data.user);
+      renderAuthenticatedUI();
+      switchTab("profile");
+      return;
+    }
+    const user = getUsers().find((u) => (u.email.toLowerCase() === identifier || u.nick.toLowerCase() === identifier) && u.pass === pass);
+    if (!user) return setAuthFeedback("Credenciais inválidas.", "error", false);
+    setSessionEmail(user.email);
+    await syncLocalState();
+    renderAuthenticatedUI();
+    switchTab("profile");
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+async function logout() {
+  const sb = getActiveSupabase();
+  if (sb) await sb.auth.signOut();
+  setSessionEmail(null);
+  activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
+  document.getElementById("nav-actions")?.classList.add("hidden");
+  document.getElementById("auth-section")?.classList.remove("hidden");
+  document.getElementById("profile-section")?.classList.add("hidden");
+  document.getElementById("feed-section")?.classList.add("hidden");
+  toggleAuth("login");
+}
+
+async function syncSupabaseState(authUser) {
+  const sb = getActiveSupabase();
+  if (!sb || !authUser) return;
+
+  const { data: profile } = await sb.from("profiles").select("nick, platform, badge").eq("id", authUser.id).maybeSingle();
+  const meta = authUser.user_metadata || {};
+  const badge = profile?.badge || meta.badge || AVATAR_PRESETS[0].key;
+  const preset = AVATAR_MAP[badge] || AVATAR_PRESETS[0];
+  const nick = profile?.nick || meta.nick || authUser.email?.split("@")[0] || "Jogador";
+  const platform = profile?.platform || meta.platform || preset.label;
+
+  if (!profile) await sb.from("profiles").upsert({ id: authUser.id, nick, platform, badge });
+
+  const { data: games, error } = await sb
+    .from("user_games")
+    .select("id, game_key, title, cover, status, rating, favorite")
+    .eq("user_id", authUser.id)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    setFeedFeedback(`Aviso ao carregar jogos do Supabase: ${error.message}`, "warn");
+  }
+
+  activeSessionState = {
+    mode: "supabase",
+    user: { id: authUser.id, email: authUser.email, nick, platform, badge },
+    games: (games || []).map((g) => ({
+      id: g.id,
+      gameKey: g.game_key,
+      title: g.title,
+      cover: g.cover,
+      status: g.status,
+      rating: Number(g.rating),
+      favorite: Boolean(g.favorite),
+    })),
+  };
+}
+
+async function syncLocalState() {
+  const email = getSessionEmail();
+  const user = email ? getUsers().find((u) => u.email === email) || null : null;
+  activeSessionState = { mode: "local", user, games: user ? [...(user.games || [])] : [] };
+}
+
+function saveGameLocally(entry) {
+  const user = activeSessionState.user;
+  if (!user) return;
+  const email = (user.email || getSessionEmail() || "jogador@local.test").toLowerCase();
+  const users = getUsers();
+  let idx = users.findIndex((u) => u.email.toLowerCase() === email);
+  if (idx === -1) {
+    users.push({
+      nick: user.nick || "Jogador",
+      email,
+      pass: "",
+      platform: user.platform || AVATAR_PRESETS[0].label,
+      badge: user.badge || AVATAR_PRESETS[0].key,
+      games: [],
+    });
+    idx = users.length - 1;
+  }
+  users[idx].games = [entry, ...(users[idx].games || [])];
+  saveUsers(users);
+  setSessionEmail(email);
+  activeSessionState = {
+    mode: "local",
+    user: { ...activeSessionState.user, email },
+    games: [...users[idx].games],
+  };
+}
+
+async function addGame(event) {
+  event.preventDefault();
+  if (!activeSessionState.user || isSubmittingGame) return;
+
+  setFeedFeedback("");
+  const submitBtn = event.target.querySelector('button[type="submit"]');
+  isSubmittingGame = true;
+  if (submitBtn) submitBtn.disabled = true;
+
+  try {
+    const gameKey = document.getElementById("game-select")?.value;
+    const game = GAME_MAP[gameKey] || GAME_CATALOG[0];
+    if (!game) {
+      setFeedFeedback("Selecione um jogo da lista.", "warn");
+      return;
+    }
+
+    const status = document.getElementById("game-status").value;
+    const rawRating = parseFloat(document.getElementById("game-rating").value);
+    if (Number.isNaN(rawRating)) {
+      setFeedFeedback("Informe uma nota entre 1 e 10.", "warn");
+      return;
+    }
+    const rating = Math.min(10, Math.max(1, rawRating));
+    const favorite = Boolean(document.getElementById("game-favorite").checked);
+
+    const sb = getActiveSupabase();
+    if (activeSessionState.mode === "supabase" && sb) {
+      const { error } = await sb.from("user_games").insert({
+        user_id: activeSessionState.user.id,
+        game_key: game.key,
+        title: game.label,
+        cover: game.cover,
+        status,
+        rating,
+        favorite,
+      });
+
+      if (error) {
+        saveGameLocally({
+          id: String(Date.now()),
+          gameKey: game.key,
+          title: game.label,
+          cover: game.cover,
+          status,
+          rating,
+          favorite,
+        });
+        setFeedFeedback(`Supabase recusou (${error.message}). Jogo salvo no modo local.`, "warn");
+      } else {
+        const { data: authData } = await sb.auth.getUser();
+        if (authData.user) await syncSupabaseState(authData.user);
+        setFeedFeedback("Jogo adicionado com sucesso!", "warn");
+      }
+    } else {
+      saveGameLocally({
+        id: String(Date.now()),
+        gameKey: game.key,
+        title: game.label,
+        cover: game.cover,
+        status,
+        rating,
+        favorite,
+      });
+      setFeedFeedback("Jogo adicionado no modo local.", "warn");
+    }
+
+    document.getElementById("game-rating").value = "";
+    document.getElementById("game-favorite").checked = false;
+    renderProfileAndFeed();
+  } finally {
+    isSubmittingGame = false;
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+async function toggleFavorite(id) {
+  const current = activeSessionState.games.find((g) => String(g.id) === String(id));
+  if (!current) return;
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { error } = await sb.from("user_games").update({ favorite: !current.favorite }).eq("id", id);
+    if (error) {
+      setFeedFeedback(`Erro ao favoritar: ${error.message}`, "error");
+      return;
+    }
+    const { data: authData } = await sb.auth.getUser();
+    if (authData.user) await syncSupabaseState(authData.user);
+  } else {
+    const email = getSessionEmail();
+    const users = getUsers();
+    const idx = users.findIndex((u) => u.email === email);
+    if (idx !== -1) {
+      users[idx].games = (users[idx].games || []).map((g) => String(g.id) === String(id) ? { ...g, favorite: !g.favorite } : g);
+      saveUsers(users);
+    }
+    await syncLocalState();
+  }
+  renderProfileAndFeed();
+}
+
+async function removeGame(id) {
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { error } = await sb.from("user_games").delete().eq("id", id);
+    if (error) {
+      setFeedFeedback(`Erro ao remover: ${error.message}`, "error");
+      return;
+    }
+    const { data: authData } = await sb.auth.getUser();
+    if (authData.user) await syncSupabaseState(authData.user);
+  } else {
+    const email = getSessionEmail();
+    const users = getUsers();
+    const idx = users.findIndex((u) => u.email === email);
+    if (idx !== -1) {
+      users[idx].games = (users[idx].games || []).filter((g) => String(g.id) !== String(id));
+      saveUsers(users);
+    }
+    await syncLocalState();
+  }
+  renderProfileAndFeed();
+}
+
+function buildImgTag(game, cls, alt) {
+  const src = game?.local || game?.fallback || "";
+  const fb = game?.fallback || "";
+  const label = escapeAttr(game?.key || "GAME");
+  return `<img class="${cls}" src="${escapeAttr(src)}" alt="${escapeAttr(alt)}" loading="lazy" data-fb="${escapeAttr(fb)}" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;return;}const d=document.createElement('div');d.className='feed-cover-fallback';d.textContent='${label}';this.replaceWith(d);">`;
+}
+
+function renderCoverTiles(containerId, list, emptyMsg) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  if (!list.length) {
+    el.innerHTML = `<div class="feed-item"><span>${escapeHtml(emptyMsg)}</span></div>`;
+    return;
+  }
+  el.innerHTML = list.map((g) => {
+    const game = resolveGameEntry(g.gameKey, g.title, g.cover);
+    return `
+      <div class="cover-tile">
+        ${buildImgTag(game, "", `Capa de ${g.title}`)}
+        <div class="cover-tile-body">
+          <strong>${g.favorite ? "⭐ " : ""}${escapeHtml(g.title)}</strong>
+          <span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderProfileAndFeed() {
+  const user = activeSessionState.user;
+  if (!user) return logout();
+
+  const preset = AVATAR_MAP[user.badge] || AVATAR_PRESETS[0];
+  const avatarBox = document.getElementById("profile-avatar");
+  if (avatarBox) {
+    avatarBox.innerHTML = `<img src="${escapeAttr(preset.src)}" alt="${escapeAttr(preset.label)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">`;
+  }
+  document.getElementById("profile-nick-display").textContent = user.nick;
+  document.getElementById("profile-platform-display").textContent = user.platform || preset.label;
+
+  const games = activeSessionState.games || [];
+  const total = games.length;
+  const avg = total ? (games.reduce((acc, g) => acc + Number(g.rating || 0), 0) / total).toFixed(1) : "0";
+  const platinas = games.filter((g) => g.status === "PLATINUM" || g.status === "HUNDRED").length;
+
+  document.getElementById("stat-zerados").textContent = String(total);
+  document.getElementById("stat-nota").textContent = avg;
+  document.getElementById("stat-trofeus").textContent = String(platinas);
+
+  renderCoverTiles("favorites-grid", games.filter((g) => g.favorite), "Nenhum jogo favoritado ainda.");
+  const statusFilter = document.getElementById("profile-status-filter")?.value || "ALL";
+  const filtered = statusFilter === "ALL" ? games : games.filter((g) => g.status === statusFilter);
+  renderCoverTiles("completed-grid", filtered, "Nenhum jogo nesse status ainda.");
+
+  const feedList = document.getElementById("feed-list");
+  if (!games.length) {
+    feedList.innerHTML = `<div class="feed-item"><span>Nenhum jogo registrado ainda. Selecione um acima.</span></div>`;
+    return;
+  }
+
+  feedList.innerHTML = games.map((g) => {
+    const game = resolveGameEntry(g.gameKey, g.title, g.cover);
+    const safeId = escapeAttr(String(g.id));
+    return `
+      <article class="feed-item">
+        <div class="feed-item-main">
+          ${buildImgTag(game, "feed-cover", `Capa de ${g.title}`)}
+          <div>
+            <strong>${escapeHtml(g.title)}</strong>
+            <span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • Nota ${g.rating}/10</span>
+          </div>
+        </div>
+        <div class="feed-actions">
+          <button type="button" class="nav-btn" onclick="toggleFavorite('${safeId}')">${g.favorite ? "★ Favorito" : "☆ Favoritar"}</button>
+          <button type="button" class="nav-btn logout-btn" onclick="removeGame('${safeId}')">Remover</button>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
+function renderAuthenticatedUI() {
+  if (!activeSessionState.user) return logout();
+  document.getElementById("auth-section")?.classList.add("hidden");
+  document.getElementById("nav-actions")?.classList.remove("hidden");
+  renderProfileAndFeed();
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  applyBackgroundCovers();
+  renderAvatarPicker();
+  setupManualGameFilter();
+  loadManualCatalogJson();
+
+  const sb = getActiveSupabase();
+  if (sb) {
+    sb.auth.onAuthStateChange(async (_event, session) => {
+      if (session?.user) {
+        await syncSupabaseState(session.user);
+        renderAuthenticatedUI();
+      }
+    });
+    const { data } = await sb.auth.getSession();
+    if (data.session?.user) {
+      await syncSupabaseState(data.session.user);
+      renderAuthenticatedUI();
+      switchTab("profile");
+    }
+    return;
+  }
+
+  await syncLocalState();
+  if (activeSessionState.user) {
+    renderAuthenticatedUI();
+    switchTab("profile");
+  }
+});
