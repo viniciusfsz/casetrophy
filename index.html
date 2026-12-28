@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>TrophyCase — Plataforma Gamer</title>
 
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=3">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -148,27 +148,21 @@
     <section id="feed-section" class="card hidden" aria-label="Registrar e gerenciar jogos">
       <h3>Registrar Jogo</h3>
       <div id="feed-feedback" class="auth-feedback hidden" role="alert"></div>
+
       <form onsubmit="addGame(event)" class="game-form">
         <div class="game-picker">
+          <label for="game-filter" class="sr-only">Filtrar catálogo manual</label>
           <input
             type="search"
-            id="game-search"
-            placeholder="Pesquisar qualquer jogo da Steam (ex: Resident Evil 3, 21690)..."
-            aria-label="Pesquisar jogo da Steam"
+            id="game-filter"
+            placeholder="Filtrar lista manual (ex: Resident Evil, Elden Ring, GTA)..."
+            aria-label="Filtrar lista manual de jogos"
             autocomplete="off"
-            required
           >
-          <input type="hidden" id="game-selected-key">
-          <div id="game-results" class="game-results hidden" role="listbox" aria-label="Resultados da Steam"></div>
-          <div id="game-selected-badge" class="game-selected-badge hidden"></div>
-        </div>
 
-        <input
-          type="text"
-          id="game-custom-steam"
-          placeholder="Opcional: Steam App ID ou URL (ex: 952060 ou store.steampowered.com/app/952060)"
-          aria-label="Steam App ID ou URL"
-        >
+          <label for="game-select" class="sr-only">Escolher jogo da Steam</label>
+          <select id="game-select" aria-label="Escolher jogo da Steam" required></select>
+        </div>
 
         <div class="select-group-3">
           <select id="game-status" aria-label="Tipo de conclusão">
@@ -195,6 +189,6 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js"></script>
+  <script src="script.js?v=3"></script>
 </body>
 </html>
