@@ -38,9 +38,7 @@ const AVATAR_PRESETS = [
 
 const AVATAR_MAP = Object.fromEntries(AVATAR_PRESETS.map((a) => [a.key, a]));
 
-// Catálogo manual base (e fallback caso games-catalog.json não exista)
 const GAME_CATALOG = [
-  // Top / Mais jogados e atuais da Steam
   { key: "CS2", label: "Counter-Strike 2", steamId: 730, local: "assets/cs2.png" },
   { key: "DOTA2", label: "Dota 2", steamId: 570, local: "assets/dota2.png" },
   { key: "PUBG", label: "PUBG: BATTLEGROUNDS", steamId: 578080, local: "assets/pubg.png" },
@@ -63,8 +61,6 @@ const GAME_CATALOG = [
   { key: "DEADLOCK", label: "Deadlock", steamId: 1422450, local: "assets/deadlock.png" },
   { key: "GTA5ENH", label: "Grand Theft Auto V Enhanced", steamId: 3240220, local: "assets/gta5enh.png" },
   { key: "DOW4", label: "Warhammer 40,000: Dawn of War IV", steamId: 2272360, local: "assets/dow4.png" },
-
-  // Ação, aventura e mundo aberto
   { key: "RDR2", label: "Red Dead Redemption 2", steamId: 1174180, local: "assets/rdr2.png" },
   { key: "RDR1", label: "Red Dead Redemption", steamId: 2668510, local: "assets/rdr1.png" },
   { key: "GTA5", label: "Grand Theft Auto V", steamId: 271590, local: "assets/gta5.png" },
@@ -83,15 +79,12 @@ const GAME_CATALOG = [
   { key: "CONTROL", label: "Control Ultimate Edition", steamId: 870780, local: "assets/control.png" },
   { key: "DAYS_GONE", label: "Days Gone", steamId: 1259420, local: "assets/days_gone.png" },
   { key: "HORIZON_FW", label: "Horizon Forbidden West Complete Edition", steamId: 2420110, local: "assets/horizon_fw.png" },
-  // Uncharted
   { key: "UNCHARTED_LOTC", label: "UNCHARTED: Legacy of Thieves Collection", steamId: 1659420, local: "assets/uncharted_lotc.png" },
   { key: "UNCHARTED_1", label: "Uncharted: Drake's Fortune", steamId: null, local: "assets/uncharted1.png" },
   { key: "UNCHARTED_2", label: "Uncharted 2: Among Thieves", steamId: null, local: "assets/uncharted2.png" },
   { key: "UNCHARTED_3", label: "Uncharted 3: Drake's Deception", steamId: null, local: "assets/uncharted3.png" },
   { key: "UNCHARTED_4", label: "Uncharted 4: A Thief's End", steamId: 1659420, local: "assets/uncharted4.png" },
   { key: "UNCHARTED_LL", label: "Uncharted: The Lost Legacy", steamId: 1659420, local: "assets/uncharted_ll.png" },
-
-  // Resident Evil e terror
   { key: "RE2R", label: "Resident Evil 2", steamId: 883710, local: "assets/re2r.png" },
   { key: "RE3R", label: "Resident Evil 3", steamId: 952060, local: "assets/re3r.png" },
   { key: "RE4", label: "Resident Evil 4", steamId: 2050650, local: "assets/re4.png" },
@@ -103,8 +96,6 @@ const GAME_CATALOG = [
   { key: "ALANWAKE2", label: "Alan Wake 2", steamId: 108710, local: "assets/alanwake2.png" },
   { key: "LETHAL_COMPANY", label: "Lethal Company", steamId: 1966720, local: "assets/lethal_company.png" },
   { key: "PHASMOPHOBIA", label: "Phasmophobia", steamId: 739630, local: "assets/phasmophobia.png" },
-
-  // Soulslike e RPG
   { key: "ELDENRING", label: "Elden Ring", steamId: 1245620, local: "assets/eldenring.png" },
   { key: "BG3", label: "Baldur's Gate 3", steamId: 1086940, local: "assets/bg3.png" },
   { key: "SKYRIM", label: "The Elder Scrolls V: Skyrim Special Edition", steamId: 489830, local: "assets/skyrim.png" },
@@ -115,8 +106,6 @@ const GAME_CATALOG = [
   { key: "ARMOREDCORE6", label: "ARMORED CORE VI FIRES OF RUBICON", steamId: 1888160, local: "assets/ac6.png" },
   { key: "P5R", label: "Persona 5 Royal", steamId: 1687950, local: "assets/p5r.png" },
   { key: "MH_WORLD", label: "Monster Hunter: World", steamId: 582010, local: "assets/mh_world.png" },
-
-  // Indie, roguelike, sobrevivência e multiplayer
   { key: "HOLLOWKNIGHT", label: "Hollow Knight", steamId: 367520, local: "assets/hollowknight.png" },
   { key: "HADES2", label: "Hades II", steamId: 1145350, local: "assets/hades2.png" },
   { key: "HADES1", label: "Hades", steamId: 1145360, local: "assets/hades1.png" },
@@ -137,8 +126,6 @@ const GAME_CATALOG = [
   { key: "VAMPIRESURVIVORS", label: "Vampire Survivors", steamId: 1794680, local: "assets/vampire_survivors.png" },
   { key: "DEEP_ROCK", label: "Deep Rock Galactic", steamId: 548430, local: "assets/deep_rock.png" },
   { key: "RAINBOW_SIX", label: "Tom Clancy's Rainbow Six Siege", steamId: 359550, local: "assets/r6.png" },
-
-  // FPS, táticos e multiplayer (extra)
   { key: "TEAM_FORTRESS_2", label: "Team Fortress 2", steamId: 440, local: "assets/tf2.png" },
   { key: "LEFT4DEAD2", label: "Left 4 Dead 2", steamId: 550, local: "assets/l4d2.png" },
   { key: "PORTAL2", label: "Portal 2", steamId: 620, local: "assets/portal2.png" },
@@ -152,8 +139,6 @@ const GAME_CATALOG = [
   { key: "ULTRAKILL", label: "ULTRAKILL", steamId: 1229490, local: "assets/ultrakill.png" },
   { key: "READY_OR_NOT", label: "Ready or Not", steamId: 1144200, local: "assets/ready_or_not.png" },
   { key: "ESCAPE_FROM_DUCKOV", label: "Escape from Duckov", steamId: 3167020, local: "assets/duckov.png" },
-
-  // RPG, estratégia e simulação (extra)
   { key: "FALLOUT_NV", label: "Fallout: New Vegas", steamId: 22380, local: "assets/fnv.png" },
   { key: "FALLOUT4", label: "Fallout 4", steamId: 377160, local: "assets/fo4.png" },
   { key: "CIV6", label: "Sid Meier's Civilization VI", steamId: 289070, local: "assets/civ6.png" },
@@ -168,16 +153,12 @@ const GAME_CATALOG = [
   { key: "YAKUZA0", label: "Yakuza 0", steamId: 638970, local: "assets/yakuza0.png" },
   { key: "LIKE_A_DRAGON_IW", label: "Like a Dragon: Infinite Wealth", steamId: 2072450, local: "assets/lad_iw.png" },
   { key: "METAPHOR", label: "Metaphor: ReFantazio", steamId: 2679460, local: "assets/metaphor.png" },
-
-  // Luta, corrida e esportes (extra)
   { key: "TEKKEN8", label: "TEKKEN 8", steamId: 1778820, local: "assets/tekken8.png" },
   { key: "SF6", label: "Street Fighter 6", steamId: 1364780, local: "assets/sf6.png" },
   { key: "MK1", label: "Mortal Kombat 1", steamId: 1971870, local: "assets/mk1.png" },
   { key: "ASSETTO_CORSA", label: "Assetto Corsa", steamId: 244210, local: "assets/ac.png" },
   { key: "FH5", label: "Forza Horizon 5", steamId: 1551360, local: "assets/fh5.png" },
   { key: "EA_FC_26", label: "EA SPORTS FC 26", steamId: 3405690, local: "assets/fc26.png" },
-
-  // Indie, plataforma e coop (extra)
   { key: "SILKSONG", label: "Hollow Knight: Silksong", steamId: 1030300, local: "assets/silksong.png" },
   { key: "CELESTE", label: "Celeste", steamId: 504230, local: "assets/celeste.png" },
   { key: "OUTER_WILDS", label: "Outer Wilds", steamId: 753640, local: "assets/outer_wilds.png" },
@@ -187,11 +168,16 @@ const GAME_CATALOG = [
   { key: "PEAK", label: "PEAK", steamId: 3527290, local: "assets/peak.png" },
   { key: "SCHEDULE1", label: "Schedule I", steamId: 3164500, local: "assets/schedule1.png" },
   { key: "BLUE_PRINCE", label: "Blue Prince", steamId: 1569580, local: "assets/blue_prince.png" },
-].map((g) => ({
-  ...g,
-  fallback: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${g.steamId}/header.jpg`,
-  cover: g.local || `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${g.steamId}/header.jpg`,
-}));
+].map((g) => {
+  const steamHeader = g.steamId
+    ? `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${g.steamId}/header.jpg`
+    : "";
+  return {
+    ...g,
+    fallback: steamHeader,
+    cover: g.local || steamHeader,
+  };
+});
 
 const GAME_MAP = Object.fromEntries(GAME_CATALOG.map((g) => [g.key, g]));
 
@@ -201,7 +187,14 @@ const hasSupabaseConfig =
   Boolean(window.supabase?.createClient);
 
 const sbClient = hasSupabaseConfig
-  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        storage: window.localStorage,
+      },
+    })
   : null;
 
 function isLocalForced() {
@@ -367,7 +360,7 @@ async function loadManualCatalogJson() {
     }
     populateGameSelect(document.getElementById("game-filter")?.value || "");
   } catch {
-    // Mantém o GAME_CATALOG embutido se o JSON ainda não estiver na pasta
+    // Mantém o GAME_CATALOG embutido se o JSON não existir
   }
 }
 
@@ -384,9 +377,12 @@ function applyBackgroundCovers() {
     const game = GAME_CATALOG[idx % GAME_CATALOG.length];
     if (!game) return;
     const primary = game.local || game.fallback;
+    if (!primary) return;
     const probe = new Image();
     probe.onload = () => setSliceBackground(el, primary);
-    probe.onerror = () => setSliceBackground(el, game.fallback);
+    probe.onerror = () => {
+      if (game.fallback) setSliceBackground(el, game.fallback);
+    };
     probe.src = primary;
   });
 }
@@ -448,6 +444,38 @@ async function continueInLocalMode() {
   switchTab("profile");
 }
 
+async function handleGoogleLogin() {
+  setAuthFeedback("");
+  const btn = document.getElementById("btn-google-login");
+  const sb = getActiveSupabase();
+
+  if (!sb) {
+    setAuthFeedback("Supabase não está ativo. Desative o modo local para entrar com Google.", "warn");
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    localStorage.removeItem(STORAGE_FORCE_LOCAL_KEY);
+    const redirectTo = window.location.origin + window.location.pathname;
+    const { error } = await sb.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo,
+        queryParams: {
+          access_type: "offline",
+          prompt: "select_account",
+        },
+      },
+    });
+    if (error) setAuthFeedback(formatAuthError(error), "error");
+  } catch (err) {
+    setAuthFeedback(formatAuthError(err), "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function handleRegister(event) {
   event.preventDefault();
   setAuthFeedback("");
@@ -460,6 +488,7 @@ async function handleRegister(event) {
   if (submitBtn) submitBtn.disabled = true;
 
   try {
+    localStorage.removeItem(STORAGE_FORCE_LOCAL_KEY);
     const sb = getActiveSupabase();
     if (sb) {
       const { data, error } = await sb.auth.signUp({
@@ -502,6 +531,7 @@ async function handleLogin(event) {
   if (submitBtn) submitBtn.disabled = true;
 
   try {
+    localStorage.removeItem(STORAGE_FORCE_LOCAL_KEY);
     const sb = getActiveSupabase();
     if (sb) {
       const { data, error } = await sb.auth.signInWithPassword({ email: identifier, password: pass });
@@ -545,8 +575,9 @@ async function syncSupabaseState(authUser) {
   const meta = authUser.user_metadata || {};
   const badge = profile?.badge || meta.badge || AVATAR_PRESETS[0].key;
   const preset = AVATAR_MAP[badge] || AVATAR_PRESETS[0];
-  const nick = profile?.nick || meta.nick || authUser.email?.split("@")[0] || "Jogador";
+  const nick = profile?.nick || meta.nick || meta.full_name || meta.name || authUser.email?.split("@")[0] || "Jogador";
   const platform = profile?.platform || meta.platform || preset.label;
+  const avatarUrl = meta.avatar_url || meta.picture || "";
 
   if (!profile) await sb.from("profiles").upsert({ id: authUser.id, nick, platform, badge });
 
@@ -562,7 +593,7 @@ async function syncSupabaseState(authUser) {
 
   activeSessionState = {
     mode: "supabase",
-    user: { id: authUser.id, email: authUser.email, nick, platform, badge },
+    user: { id: authUser.id, email: authUser.email, nick, platform, badge, avatarUrl },
     games: (games || []).map((g) => ({
       id: g.id,
       gameKey: g.game_key,
@@ -767,7 +798,8 @@ function renderProfileAndFeed() {
   const preset = AVATAR_MAP[user.badge] || AVATAR_PRESETS[0];
   const avatarBox = document.getElementById("profile-avatar");
   if (avatarBox) {
-    avatarBox.innerHTML = `<img src="${escapeAttr(preset.src)}" alt="${escapeAttr(preset.label)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">`;
+    const primaryAvatar = user.avatarUrl || preset.src;
+    avatarBox.innerHTML = `<img src="${escapeAttr(primaryAvatar)}" alt="${escapeAttr(user.nick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">`;
   }
   document.getElementById("profile-nick-display").textContent = user.nick;
   document.getElementById("profile-platform-display").textContent = user.platform || preset.label;
