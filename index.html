@@ -5,7 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>TrophyCase — Plataforma Gamer</title>
 
-  <link rel="stylesheet" href="style.css?v=7">
+  <script>
+    (function () {
+      try {
+        var cached = JSON.parse(localStorage.getItem("trophycase_user_cache_v1") || "null");
+        var localSession = localStorage.getItem("trophycase_session_v2");
+        var hasSbToken = Object.keys(localStorage).some(function (k) {
+          return k.indexOf("sb-") === 0 && k.indexOf("-auth-token") !== -1;
+        });
+        var savedTab = localStorage.getItem("trophycase_active_tab_v1") || "profile";
+        if (savedTab !== "social" && savedTab !== "profile" && savedTab !== "achievements" && savedTab !== "settings") {
+          savedTab = "profile";
+        }
+        var root = document.documentElement;
+        if (cached && cached.user || localSession || hasSbToken) {
+          root.classList.add("tc-boot-auth");
+          root.classList.add("tc-boot-" + savedTab);
+        } else {
+          root.classList.add("tc-boot-guest");
+        }
+      } catch (e) {
+        document.documentElement.classList.add("tc-boot-guest");
+      }
+    })();
+  </script>
+
+  <link rel="stylesheet" href="style.css?v=8">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -31,7 +56,7 @@
       </nav>
     </header>
 
-    <section id="auth-section" class="card" aria-label="Autenticação">
+    <section id="auth-section" class="card hidden" aria-label="Autenticação">
       <div class="tabs" role="tablist">
         <button type="button" role="tab" aria-selected="true" onclick="toggleAuth('login')" class="tab-btn active" id="btn-tab-login">Entrar</button>
         <button type="button" role="tab" aria-selected="false" onclick="toggleAuth('register')" class="tab-btn" id="btn-tab-register">Criar Conta</button>
@@ -236,6 +261,6 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=7"></script>
+  <script src="script.js?v=8"></script>
 </body>
 </html>

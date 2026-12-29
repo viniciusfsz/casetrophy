@@ -42,6 +42,30 @@ body {
   display: none !important;
 }
 
+/* Evita o flash da tela de login antes do JS carregar */
+html.tc-boot-guest #auth-section {
+  display: block !important;
+}
+
+html.tc-boot-auth #auth-section {
+  display: none !important;
+}
+
+html.tc-boot-auth #nav-actions {
+  display: flex !important;
+}
+
+html.tc-boot-auth #bottom-nav {
+  display: grid !important;
+}
+
+html.tc-boot-auth.tc-boot-profile #profile-section,
+html.tc-boot-auth.tc-boot-social #social-feed-section,
+html.tc-boot-auth.tc-boot-achievements #achievements-section,
+html.tc-boot-auth.tc-boot-settings #settings-section {
+  display: block !important;
+}
+
 .container {
   position: relative;
   z-index: 2;
