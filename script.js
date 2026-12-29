@@ -1305,4 +1305,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderAuthenticatedUI();
     switchTab(savedTab);
   }
+}); 
+
+
+const ratingToSave = isInterest ? null : rating;
+
+const { error } = await sb.from("user_games").insert({
+  user_id: activeSessionState.user.id,
+  game_key: game.key,
+  title: game.label,
+  cover: game.cover,
+  status,
+  rating: ratingToSave,
+  favorite,
 });
