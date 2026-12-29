@@ -213,6 +213,8 @@ let activeSessionState = {
   games: [],
 };
 
+let communityProfiles = [];
+let selectedStoryProfileId = null;
 let pendingDraftRegister = null;
 let isSubmittingGame = false;
 
@@ -391,6 +393,143 @@ function setSessionEmail(email) {
   else localStorage.removeItem(STORAGE_SESSION_KEY);
 }
 
+/* ===== STORIES / PERFIS ACIMA DO FEED ===== */
+async function loadCommunityProfiles() {
+  const current = activeSessionState.user;
+  const sb = getActiveSupabase();
+  const list = [];
+
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { data, error } = await sb
+      .from("profiles")
+      .select("id, nick, platform, badge")
+      .limit(40);
+
+    if (!error && Array.isArray(data)) {
+      data.forEach((p) => {
+        list.push({
+          id: String(p.id),
+          nick: p.nick || "Jogador",
+          platform: p.platform || "",
+          badge: p.badge || AVATAR_PRESETS[0].key,
+          isMe: current && String(p.id) === String(current.id),
+        });
+      });
+    }
+  } else {
+    const users = getUsers();
+    users.forEach((u) => {
+      list.push({
+        id: String(u.email),
+        nick: u.nick || "Jogador",
+        platform: u.platform || "",
+        badge: u.badge || AVATAR_PRESETS[0].key,
+        isMe: current && String(u.email).toLowerCase() === String(current.email || "").toLowerCase(),
+      });
+    });
+  }
+
+  // Garante que o usuário logado apareça sempre em primeiro
+  if (current) {
+    const myId = String(activeSessionState.mode === "supabase" ? current.id : current.email);
+    const hasMe = list.some((p) => p.isMe);
+    if (!hasMe) {
+      list.unshift({
+        id: myId,
+        nick: current.nick || "Você",
+        platform: current.platform || "",
+        badge: current.badge || AVATAR_PRESETS[0].key,
+        avatarUrl: current.avatarUrl || "",
+        isMe: true,
+      });
+    }
+  }
+
+  list.sort((a, b) => (b.isMe ? 1 : 0) - (a.isMe ? 1 : 0));
+  communityProfiles = list;
+  renderStoriesBar();
+}
+
+function selectStoryProfile(id) {
+  selectedStoryProfileId = selectedStoryProfileId === id ? null : id;
+  renderStoriesBar();
+}
+
+function closeSelectedStory() {
+  selectedStoryProfileId = null;
+  renderStoriesBar();
+}
+
+function renderStoriesBar() {
+  const bar = document.getElementById("stories-bar");
+  const countEl = document.getElementById("stories-count");
+  const cardEl = document.getElementById("selected-story-card");
+  if (!bar) return;
+
+  if (countEl) countEl.textContent = String(communityProfiles.length);
+
+  if (!communityProfiles.length) {
+    bar.innerHTML = `<span style="font-size:12px;color:var(--muted);">Nenhum perfil encontrado ainda.</span>`;
+    cardEl?.classList.add("hidden");
+    return;
+  }
+
+  bar.innerHTML = communityProfiles.map((p) => {
+    const preset = AVATAR_MAP[p.badge] || AVATAR_PRESETS[0];
+    const src = p.avatarUrl || preset.src;
+    const isActive = selectedStoryProfileId === p.id;
+    const safeId = escapeAttr(p.id);
+    const labelName = p.isMe ? "Você" : p.nick;
+
+    return `
+      <button
+        type="button"
+        class="story-item ${p.isMe ? "is-me" : ""} ${isActive ? "active" : ""}"
+        onclick="selectStoryProfile('${safeId}')"
+        title="${escapeAttr(p.nick)}"
+      >
+        <div class="story-ring">
+          <img
+            src="${escapeAttr(src)}"
+            alt="${escapeAttr(p.nick)}"
+            loading="lazy"
+            data-fb="${escapeAttr(preset.fallback)}"
+            onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}"
+          >
+        </div>
+        <span class="story-name">${escapeHtml(labelName)}</span>
+      </button>
+    `;
+  }).join("");
+
+  if (!cardEl) return;
+  const selected = communityProfiles.find((p) => p.id === selectedStoryProfileId);
+  if (!selected) {
+    cardEl.classList.add("hidden");
+    cardEl.innerHTML = "";
+    return;
+  }
+
+  const preset = AVATAR_MAP[selected.badge] || AVATAR_PRESETS[0];
+  const src = selected.avatarUrl || preset.src;
+  cardEl.classList.remove("hidden");
+  cardEl.innerHTML = `
+    <div class="selected-story-info">
+      <img
+        src="${escapeAttr(src)}"
+        alt="${escapeAttr(selected.nick)}"
+        data-fb="${escapeAttr(preset.fallback)}"
+        onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}"
+      >
+      <div>
+        <strong>${escapeHtml(selected.nick)}${selected.isMe ? " (Você)" : ""}</strong>
+        <span>${escapeHtml(selected.platform || preset.label)}</span>
+      </div>
+    </div>
+    <button type="button" class="nav-btn" onclick="closeSelectedStory()">Fechar</button>
+  `;
+}
+
 function toggleAuth(mode) {
   setAuthFeedback("");
   const isLogin = mode === "login";
@@ -422,6 +561,9 @@ function switchTab(tab) {
 
   if (tab === "settings") {
     syncSettingsForm();
+  }
+  if (tab === "social") {
+    loadCommunityProfiles();
   }
 }
 
@@ -610,10 +752,11 @@ async function saveProfileSettings(event) {
       nick: newNick,
       platform: preset.label,
       badge: preset.key,
-      avatarUrl: "", // prioriza o personagem escolhido
+      avatarUrl: "",
     };
 
     renderProfileAndFeed();
+    loadCommunityProfiles();
     setSettingsFeedback("Perfil atualizado com sucesso!", "warn");
   } finally {
     if (btn) btn.disabled = false;
@@ -625,6 +768,8 @@ async function logout() {
   if (sb) await sb.auth.signOut();
   setSessionEmail(null);
   activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
+  communityProfiles = [];
+  selectedStoryProfileId = null;
   document.getElementById("nav-actions")?.classList.add("hidden");
   document.getElementById("bottom-nav")?.classList.add("hidden");
   document.getElementById("auth-section")?.classList.remove("hidden");
@@ -936,6 +1081,7 @@ function renderAuthenticatedUI() {
   document.getElementById("bottom-nav")?.classList.remove("hidden");
   renderProfileAndFeed();
   syncSettingsForm();
+  loadCommunityProfiles();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {

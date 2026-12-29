@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>TrophyCase — Plataforma Gamer</title>
 
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -83,8 +83,18 @@
       </button>
     </section>
 
-    <!-- ABA FEED (INDISPONÍVEL NO MOMENTO) -->
+    <!-- ABA FEED (COM BARRA DE PERFIS ESTILO STORY ACIMA) -->
     <section id="social-feed-section" class="card hidden" aria-label="Feed da comunidade">
+      <div class="stories-section">
+        <div class="stories-header">
+          <span>Perfis da comunidade</span>
+          <span id="stories-count" class="stories-count">0</span>
+        </div>
+        <div id="stories-bar" class="stories-bar" aria-label="Perfis cadastrados"></div>
+      </div>
+
+      <div id="selected-story-card" class="selected-story-card hidden"></div>
+
       <div class="unavailable-box">
         <span class="unavailable-badge">Em breve</span>
         <h3>Feed indisponível no momento</h3>
@@ -226,6 +236,6 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=6"></script>
+  <script src="script.js?v=7"></script>
 </body>
 </html>
