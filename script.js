@@ -754,7 +754,7 @@ async function createPost(event) {
         feedPosts = posts;
         lastFeedSignature = buildPostsSignature(posts);
         renderPostsFeed();
-        setPostFeedback("Publicado no modo local (crie a tabela 'posts' no Supabase para sincronizar).", "warn");
+        
       }
     } else {
       const posts = [newPost, ...getLocalPosts()];
