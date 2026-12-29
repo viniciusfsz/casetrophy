@@ -5,15 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>TrophyCase — Plataforma Gamer</title>
 
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 </head>
 <body>
-  <div class="overlay" aria-hidden="true"></div>
-
   <main class="container">
     <header class="app-header">
       <div class="logo-box">
@@ -27,8 +25,8 @@
       </div>
 
       <nav id="nav-actions" class="hidden" aria-label="Navegação principal">
-        <button type="button" onclick="switchTab('profile')" class="nav-btn active">Perfil</button>
-        <button type="button" onclick="switchTab('feed')" class="nav-btn">Conquistas</button>
+        <button type="button" onclick="switchTab('social')" class="nav-btn" id="nav-btn-social">Feed</button>
+        <button type="button" onclick="switchTab('profile')" class="nav-btn active" id="nav-btn-profile">Perfil</button>
         <button type="button" onclick="logout()" class="nav-btn logout-btn">Sair</button>
       </nav>
     </header>
@@ -85,6 +83,16 @@
       </button>
     </section>
 
+    <!-- ABA FEED (INDISPONÍVEL NO MOMENTO) -->
+    <section id="social-feed-section" class="card hidden" aria-label="Feed da comunidade">
+      <div class="unavailable-box">
+        <span class="unavailable-badge">Em breve</span>
+        <h3>Feed indisponível no momento</h3>
+        <p>Estamos preparando o feed social para você acompanhar os jogos, notas e platinas de outros jogadores.</p>
+      </div>
+    </section>
+
+    <!-- ABA PERFIL -->
     <section id="profile-section" class="card hidden" aria-label="Perfil do jogador">
       <div class="profile-banner">
         <div class="avatar-circle" id="profile-avatar">
@@ -141,8 +149,9 @@
       </div>
     </section>
 
-    <section id="feed-section" class="card hidden" aria-label="Registrar e gerenciar jogos">
-      <h3>Registrar Jogo</h3>
+    <!-- ABA CONQUISTAS (REGISTRAR E GERENCIAR JOGOS) -->
+    <section id="achievements-section" class="card hidden" aria-label="Conquistas e registro de jogos">
+      <h3>Conquistas — Registrar Jogo</h3>
       <div id="feed-feedback" class="auth-feedback hidden" role="alert"></div>
 
       <form onsubmit="addGame(event)" class="game-form">
@@ -177,14 +186,46 @@
           </label>
         </div>
 
-        <button type="submit" class="cta-btn">Adicionar ao Perfil e Feed</button>
+        <button type="submit" class="cta-btn">Adicionar ao Perfil e Conquistas</button>
       </form>
 
       <div class="feed-list" id="feed-list"></div>
     </section>
+
+    <!-- ABA CONFIGURAR PERFIL -->
+    <section id="settings-section" class="card hidden" aria-label="Configurar perfil">
+      <h3>Configurar Perfil</h3>
+      <div id="settings-feedback" class="auth-feedback hidden" role="alert"></div>
+
+      <form onsubmit="saveProfileSettings(event)" class="form-panel">
+        <label for="edit-nick">Nickname</label>
+        <input type="text" id="edit-nick" placeholder="Seu nickname" required>
+
+        <div class="avatar-picker-block">
+          <div class="avatar-picker-header">
+            <span>Personagem da foto de perfil</span>
+            <span id="edit-avatar-label" class="avatar-picker-label">Joel (TLOU I)</span>
+          </div>
+          <input type="hidden" id="edit-avatar" value="JOEL">
+          <div id="edit-avatar-grid" class="avatar-picker-grid-6" role="radiogroup" aria-label="Alterar foto de perfil"></div>
+        </div>
+
+        <button type="submit" id="btn-save-settings" class="cta-btn">Salvar Alterações</button>
+      </form>
+    </section>
+
+    <!-- NAVEGAÇÃO INFERIOR: CONQUISTAS E CONFIGURAR PERFIL -->
+    <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Ações inferiores">
+      <button type="button" onclick="switchTab('achievements')" class="bottom-nav-btn" id="bottom-btn-achievements">
+        🏆 Conquistas
+      </button>
+      <button type="button" onclick="switchTab('settings')" class="bottom-nav-btn" id="bottom-btn-settings">
+        ⚙️ Configurar Perfil
+      </button>
+    </nav>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=5"></script>
+  <script src="script.js?v=6"></script>
 </body>
 </html>

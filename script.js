@@ -231,10 +231,8 @@ function resolveGameEntry(gameKey, title = "", cover = "") {
   };
 }
 
-function setAuthFeedback(message, type = "error", showLocalFallback = false) {
-  const el = document.getElementById("auth-feedback");
-  const fallbackBtn = document.getElementById("btn-local-fallback");
-  if (fallbackBtn) fallbackBtn.classList.toggle("hidden", !showLocalFallback);
+function setFeedback(elId, message, type = "error") {
+  const el = document.getElementById(elId);
   if (!el) return;
   if (!message) {
     el.textContent = "";
@@ -245,16 +243,18 @@ function setAuthFeedback(message, type = "error", showLocalFallback = false) {
   el.className = `auth-feedback ${type}`;
 }
 
+function setAuthFeedback(message, type = "error", showLocalFallback = false) {
+  setFeedback("auth-feedback", message, type);
+  const fallbackBtn = document.getElementById("btn-local-fallback");
+  if (fallbackBtn) fallbackBtn.classList.toggle("hidden", !showLocalFallback);
+}
+
 function setFeedFeedback(message, type = "error") {
-  const el = document.getElementById("feed-feedback");
-  if (!el) return;
-  if (!message) {
-    el.textContent = "";
-    el.className = "auth-feedback hidden";
-    return;
-  }
-  el.textContent = message;
-  el.className = `auth-feedback ${type}`;
+  setFeedback("feed-feedback", message, type);
+}
+
+function setSettingsFeedback(message, type = "error") {
+  setFeedback("settings-feedback", message, type);
 }
 
 function isRateLimitError(error) {
@@ -279,26 +279,28 @@ function escapeAttr(text) {
   return escapeHtml(text).replace(/"/g, "&quot;");
 }
 
-function selectAvatarPreset(key) {
+function selectAvatarPreset(key, prefix = "reg") {
   const preset = AVATAR_MAP[key] || AVATAR_PRESETS[0];
-  document.getElementById("reg-avatar").value = preset.key;
-  document.getElementById("reg-avatar-label").textContent = preset.label;
-  document.querySelectorAll("#reg-avatar-grid .avatar-option").forEach((btn) => {
+  const hiddenInput = document.getElementById(`${prefix}-avatar`);
+  const labelEl = document.getElementById(`${prefix}-avatar-label`);
+  if (hiddenInput) hiddenInput.value = preset.key;
+  if (labelEl) labelEl.textContent = preset.label;
+  document.querySelectorAll(`#${prefix}-avatar-grid .avatar-option`).forEach((btn) => {
     const active = btn.dataset.key === preset.key;
     btn.classList.toggle("selected", active);
     btn.setAttribute("aria-checked", String(active));
   });
 }
 
-function renderAvatarPicker() {
-  const grid = document.getElementById("reg-avatar-grid");
+function renderAvatarPicker(prefix = "reg") {
+  const grid = document.getElementById(`${prefix}-avatar-grid`);
   if (!grid) return;
-  const currentKey = document.getElementById("reg-avatar")?.value || AVATAR_PRESETS[0].key;
+  const currentKey = document.getElementById(`${prefix}-avatar`)?.value || AVATAR_PRESETS[0].key;
   grid.innerHTML = AVATAR_PRESETS.map((a) => {
     const selected = a.key === currentKey;
     return `
       <button type="button" role="radio" aria-checked="${selected}" data-key="${escapeAttr(a.key)}"
-        class="avatar-option ${selected ? "selected" : ""}" onclick="selectAvatarPreset('${escapeAttr(a.key)}')"
+        class="avatar-option ${selected ? "selected" : ""}" onclick="selectAvatarPreset('${escapeAttr(a.key)}', '${prefix}')"
         title="${escapeAttr(a.label)}">
         <img src="${escapeAttr(a.src)}" alt="${escapeAttr(a.label)}" loading="lazy"
           data-fb="${escapeAttr(a.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
@@ -306,6 +308,15 @@ function renderAvatarPicker() {
       </button>
     `;
   }).join("");
+}
+
+function syncSettingsForm() {
+  const user = activeSessionState.user;
+  if (!user) return;
+  const editNick = document.getElementById("edit-nick");
+  if (editNick) editNick.value = user.nick || "";
+  const presetKey = AVATAR_MAP[user.badge] ? user.badge : AVATAR_PRESETS[0].key;
+  selectAvatarPreset(presetKey, "edit");
 }
 
 function populateGameSelect(filterText = "") {
@@ -370,29 +381,6 @@ async function loadManualCatalogJson() {
   }
 }
 
-function setSliceBackground(el, url) {
-  if (!url) return;
-  el.style.backgroundImage = `linear-gradient(180deg, rgba(8, 9, 12, 0.35), rgba(8, 9, 12, 0.9)), url("${url}")`;
-  el.style.backgroundSize = "cover";
-  el.style.backgroundPosition = "center";
-}
-
-function applyBackgroundCovers() {
-  const slices = Array.from(document.querySelectorAll(".bg-collage .game-slice"));
-  slices.forEach((el, idx) => {
-    const game = GAME_CATALOG[idx % GAME_CATALOG.length];
-    if (!game) return;
-    const primary = game.local || game.fallback;
-    if (!primary) return;
-    const probe = new Image();
-    probe.onload = () => setSliceBackground(el, primary);
-    probe.onerror = () => {
-      if (game.fallback) setSliceBackground(el, game.fallback);
-    };
-    probe.src = primary;
-  });
-}
-
 function getUsers() {
   try { return JSON.parse(localStorage.getItem(STORAGE_USERS_KEY)) || []; } catch { return []; }
 }
@@ -414,12 +402,27 @@ function toggleAuth(mode) {
 
 function switchTab(tab) {
   setFeedFeedback("");
-  const isProfile = tab === "profile";
-  document.getElementById("profile-section")?.classList.toggle("hidden", !isProfile);
-  document.getElementById("feed-section")?.classList.toggle("hidden", isProfile);
-  const btns = document.querySelectorAll("#nav-actions .nav-btn:not(.logout-btn)");
-  btns[0]?.classList.toggle("active", isProfile);
-  btns[1]?.classList.toggle("active", !isProfile);
+  setSettingsFeedback("");
+
+  const sections = {
+    social: "social-feed-section",
+    profile: "profile-section",
+    achievements: "achievements-section",
+    settings: "settings-section",
+  };
+
+  Object.entries(sections).forEach(([key, id]) => {
+    document.getElementById(id)?.classList.toggle("hidden", key !== tab);
+  });
+
+  document.getElementById("nav-btn-social")?.classList.toggle("active", tab === "social");
+  document.getElementById("nav-btn-profile")?.classList.toggle("active", tab === "profile");
+  document.getElementById("bottom-btn-achievements")?.classList.toggle("active", tab === "achievements");
+  document.getElementById("bottom-btn-settings")?.classList.toggle("active", tab === "settings");
+
+  if (tab === "settings") {
+    syncSettingsForm();
+  }
 }
 
 function switchProfileSubtab(subtab) {
@@ -561,15 +564,74 @@ async function handleLogin(event) {
   }
 }
 
+async function saveProfileSettings(event) {
+  event.preventDefault();
+  if (!activeSessionState.user) return;
+  setSettingsFeedback("");
+
+  const btn = document.getElementById("btn-save-settings");
+  const newNick = document.getElementById("edit-nick")?.value.trim();
+  const badgeKey = document.getElementById("edit-avatar")?.value || AVATAR_PRESETS[0].key;
+  const preset = AVATAR_MAP[badgeKey] || AVATAR_PRESETS[0];
+
+  if (!newNick) {
+    setSettingsFeedback("Informe um nickname válido.", "error");
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const sb = getActiveSupabase();
+    if (activeSessionState.mode === "supabase" && sb) {
+      const { error } = await sb.from("profiles").upsert({
+        id: activeSessionState.user.id,
+        nick: newNick,
+        platform: preset.label,
+        badge: preset.key,
+      });
+      if (error) {
+        setSettingsFeedback(`Erro ao salvar: ${error.message}`, "error");
+        return;
+      }
+    } else {
+      const email = getSessionEmail();
+      const users = getUsers();
+      const idx = users.findIndex((u) => u.email === email);
+      if (idx !== -1) {
+        users[idx].nick = newNick;
+        users[idx].platform = preset.label;
+        users[idx].badge = preset.key;
+        saveUsers(users);
+      }
+    }
+
+    activeSessionState.user = {
+      ...activeSessionState.user,
+      nick: newNick,
+      platform: preset.label,
+      badge: preset.key,
+      avatarUrl: "", // prioriza o personagem escolhido
+    };
+
+    renderProfileAndFeed();
+    setSettingsFeedback("Perfil atualizado com sucesso!", "warn");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function logout() {
   const sb = getActiveSupabase();
   if (sb) await sb.auth.signOut();
   setSessionEmail(null);
   activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
   document.getElementById("nav-actions")?.classList.add("hidden");
+  document.getElementById("bottom-nav")?.classList.add("hidden");
   document.getElementById("auth-section")?.classList.remove("hidden");
+  document.getElementById("social-feed-section")?.classList.add("hidden");
   document.getElementById("profile-section")?.classList.add("hidden");
-  document.getElementById("feed-section")?.classList.add("hidden");
+  document.getElementById("achievements-section")?.classList.add("hidden");
+  document.getElementById("settings-section")?.classList.add("hidden");
   toggleAuth("login");
 }
 
@@ -583,7 +645,7 @@ async function syncSupabaseState(authUser) {
   const preset = AVATAR_MAP[badge] || AVATAR_PRESETS[0];
   const nick = profile?.nick || meta.nick || meta.full_name || meta.name || authUser.email?.split("@")[0] || "Jogador";
   const platform = profile?.platform || meta.platform || preset.label;
-  const avatarUrl = meta.avatar_url || meta.picture || "";
+  const avatarUrl = profile?.badge ? "" : (meta.avatar_url || meta.picture || "");
 
   if (!profile) await sb.from("profiles").upsert({ id: authUser.id, nick, platform, badge });
 
@@ -670,7 +732,6 @@ async function addGame(event) {
     }
     const rating = Math.min(10, Math.max(1, rawRating));
     const favoriteChecked = Boolean(document.getElementById("game-favorite").checked);
-    // Se o status for "FUN" (Apenas Favorito), já entra favoritado automaticamente
     const favorite = status === "FUN" ? true : favoriteChecked;
 
     const sb = getActiveSupabase();
@@ -829,10 +890,8 @@ function renderProfileAndFeed() {
   document.getElementById("stat-nota").textContent = avg;
   document.getElementById("stat-trofeus").textContent = String(platinas);
 
-  // Aba Favoritos: apenas capa e título (minimal = true)
   renderCoverTiles("favorites-grid", favoriteGames, "Nenhum jogo favoritado ainda.", true);
 
-  // Aba Zerados: apenas PLATINUM, STORY e HUNDRED
   const statusFilter = document.getElementById("profile-status-filter")?.value || "ALL";
   const filteredCompleted =
     statusFilter === "ALL"
@@ -874,12 +933,14 @@ function renderAuthenticatedUI() {
   if (!activeSessionState.user) return logout();
   document.getElementById("auth-section")?.classList.add("hidden");
   document.getElementById("nav-actions")?.classList.remove("hidden");
+  document.getElementById("bottom-nav")?.classList.remove("hidden");
   renderProfileAndFeed();
+  syncSettingsForm();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  applyBackgroundCovers();
-  renderAvatarPicker();
+  renderAvatarPicker("reg");
+  renderAvatarPicker("edit");
   setupManualGameFilter();
   loadManualCatalogJson();
 
