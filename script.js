@@ -4,14 +4,19 @@ const SUPABASE_ANON_KEY = "sb_publishable_5qyXR_WmWqBvjonPgMzBbQ_Z1M34TYM";
 const STORAGE_USERS_KEY = "trophycase_users_v2";
 const STORAGE_SESSION_KEY = "trophycase_session_v2";
 const STORAGE_FORCE_LOCAL_KEY = "trophycase_force_local_v1";
+const STORAGE_ACTIVE_TAB_KEY = "trophycase_active_tab_v1";
 
 const COMPLETED_STATUSES = new Set(["PLATINUM", "STORY", "HUNDRED"]);
+const INTEREST_STATUSES = new Set(["INT_BEAT", "INT_PLATINUM", "INT_PLAY"]);
 
 const STATUS_LABELS = {
   PLATINUM: "🏆 Platina",
   STORY: "✅ Zerado (História)",
   FUN: "⭐ Apenas Favorito",
   HUNDRED: "💯 100% Conquistas",
+  INT_BEAT: "🎯 Interesse em zerar",
+  INT_PLATINUM: "🏅 Interesse em platinar",
+  INT_PLAY: "🎮 Interesse em jogar",
 };
 
 function makeCharFallback(initials, bg1, bg2) {
@@ -230,6 +235,26 @@ let isSubmittingGame = false;
 
 function isCompletedGame(g) {
   return COMPLETED_STATUSES.has(g?.status);
+}
+
+function isInterestGame(g) {
+  return INTEREST_STATUSES.has(g?.status);
+}
+
+function updateRatingFieldState() {
+  const status = document.getElementById("game-status")?.value;
+  const ratingInput = document.getElementById("game-rating");
+  if (!ratingInput) return;
+
+  const isInterest = INTEREST_STATUSES.has(status);
+  ratingInput.required = !isInterest;
+  ratingInput.disabled = isInterest;
+  if (isInterest) {
+    ratingInput.value = "";
+    ratingInput.placeholder = "Sem nota (interesse)";
+  } else {
+    ratingInput.placeholder = "Nota (1-10)";
+  }
 }
 
 function resolveGameEntry(gameKey, title = "", cover = "") {
@@ -507,6 +532,7 @@ async function selectStoryProfile(id) {
 
   const completed = friendGames.filter(isCompletedGame);
   const favorites = friendGames.filter((g) => g.favorite || g.status === "FUN");
+  const interests = friendGames.filter(isInterestGame);
   const avg = completed.length
     ? (completed.reduce((acc, g) => acc + Number(g.rating || 0), 0) / completed.length).toFixed(1)
     : "0";
@@ -539,6 +565,20 @@ async function selectStoryProfile(id) {
           </div>`;
       }).join("")
     : `<span style="font-size:12px;color:var(--muted);">Nenhum jogo zerado ainda.</span>`;
+
+  const intHtml = interests.length
+    ? interests.map((g) => {
+        const game = resolveGameEntry(g.gameKey, g.title, g.cover);
+        return `
+          <div class="cover-tile">
+            ${buildImgTag(game, "", `Capa de ${g.title}`)}
+            <div class="cover-tile-body">
+              <strong>${escapeHtml(g.title)}</strong>
+              <span>${escapeHtml(STATUS_LABELS[g.status] || g.status)}</span>
+            </div>
+          </div>`;
+      }).join("")
+    : `<span style="font-size:12px;color:var(--muted);">Nenhum interesse ainda.</span>`;
 
   cardEl.classList.remove("hidden");
   cardEl.innerHTML = `
@@ -582,6 +622,11 @@ async function selectStoryProfile(id) {
       <div>
         <strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">✅ Zerados</strong>
         <div class="covers-grid">${compHtml}</div>
+      </div>
+
+      <div>
+        <strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">🎯 Interesses</strong>
+        <div class="covers-grid">${intHtml}</div>
       </div>
     </div>
   `;
@@ -653,6 +698,8 @@ function switchTab(tab) {
   setFeedFeedback("");
   setSettingsFeedback("");
 
+  localStorage.setItem(STORAGE_ACTIVE_TAB_KEY, tab);
+
   const sections = {
     social: "social-feed-section",
     profile: "profile-section",
@@ -678,11 +725,21 @@ function switchTab(tab) {
 }
 
 function switchProfileSubtab(subtab) {
-  const isFav = subtab === "favorites";
-  document.getElementById("subtab-favorites")?.classList.toggle("active", isFav);
-  document.getElementById("subtab-completed")?.classList.toggle("active", !isFav);
-  document.getElementById("favorites-panel")?.classList.toggle("hidden", !isFav);
-  document.getElementById("completed-panel")?.classList.toggle("hidden", isFav);
+  const tabs = [
+    { key: "favorites", btn: "subtab-favorites", panel: "favorites-panel" },
+    { key: "completed", btn: "subtab-completed", panel: "completed-panel" },
+    { key: "interests", btn: "subtab-interests", panel: "interests-panel" },
+  ];
+
+  tabs.forEach(({ key, btn, panel }) => {
+    const active = key === subtab;
+    const btnEl = document.getElementById(btn);
+    if (btnEl) {
+      btnEl.classList.toggle("active", active);
+      btnEl.setAttribute("aria-selected", String(active));
+    }
+    document.getElementById(panel)?.classList.toggle("hidden", !active);
+  });
 }
 
 async function continueInLocalMode() {
@@ -877,6 +934,7 @@ async function logout() {
   const sb = getActiveSupabase();
   if (sb) await sb.auth.signOut();
   setSessionEmail(null);
+  localStorage.removeItem(STORAGE_ACTIVE_TAB_KEY);
   activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
   communityProfiles = [];
   selectedStoryProfileId = null;
@@ -980,12 +1038,18 @@ async function addGame(event) {
     }
 
     const status = document.getElementById("game-status").value;
-    const rawRating = parseFloat(document.getElementById("game-rating").value);
-    if (Number.isNaN(rawRating)) {
-      setFeedFeedback("Informe uma nota entre 1 e 10.", "warn");
-      return;
+    const isInterest = INTEREST_STATUSES.has(status);
+    let rating = 0;
+
+    if (!isInterest) {
+      const rawRating = parseFloat(document.getElementById("game-rating").value);
+      if (Number.isNaN(rawRating)) {
+        setFeedFeedback("Informe uma nota entre 1 e 10.", "warn");
+        return;
+      }
+      rating = Math.min(10, Math.max(1, rawRating));
     }
-    const rating = Math.min(10, Math.max(1, rawRating));
+
     const favoriteChecked = Boolean(document.getElementById("game-favorite").checked);
     const favorite = status === "FUN" ? true : favoriteChecked;
 
@@ -1032,6 +1096,7 @@ async function addGame(event) {
 
     document.getElementById("game-rating").value = "";
     document.getElementById("game-favorite").checked = false;
+    updateRatingFieldState();
     renderProfileAndFeed();
   } finally {
     isSubmittingGame = false;
@@ -1095,7 +1160,7 @@ function buildImgTag(game, cls, alt) {
   return `<img class="${cls}" src="${escapeAttr(src)}" alt="${escapeAttr(alt)}" loading="lazy" data-fb="${escapeAttr(fb)}" data-fb2="${escapeAttr(fb2)}" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;return;}if(this.dataset.fb2 && this.src!==this.dataset.fb2){this.src=this.dataset.fb2;return;}const d=document.createElement('div');d.className='feed-cover-fallback';d.textContent='${label}';this.replaceWith(d);">`;
 }
 
-function renderCoverTiles(containerId, list, emptyMsg, minimal = false) {
+function renderCoverTiles(containerId, list, emptyMsg, mode = "full") {
   const el = document.getElementById(containerId);
   if (!el) return;
   if (!list.length) {
@@ -1104,9 +1169,12 @@ function renderCoverTiles(containerId, list, emptyMsg, minimal = false) {
   }
   el.innerHTML = list.map((g) => {
     const game = resolveGameEntry(g.gameKey, g.title, g.cover);
-    const metaHtml = minimal
-      ? ""
-      : `<span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span>`;
+    let metaHtml = "";
+    if (mode === "full") {
+      metaHtml = `<span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span>`;
+    } else if (mode === "status") {
+      metaHtml = `<span>${escapeHtml(STATUS_LABELS[g.status] || g.status)}</span>`;
+    }
     return `
       <div class="cover-tile">
         ${buildImgTag(game, "", `Capa de ${g.title}`)}
@@ -1135,6 +1203,7 @@ function renderProfileAndFeed() {
   const games = activeSessionState.games || [];
   const completedGames = games.filter(isCompletedGame);
   const favoriteGames = games.filter((g) => g.favorite || g.status === "FUN");
+  const interestGames = games.filter(isInterestGame);
 
   const totalCompleted = completedGames.length;
   const avg = totalCompleted
@@ -1146,14 +1215,21 @@ function renderProfileAndFeed() {
   document.getElementById("stat-nota").textContent = avg;
   document.getElementById("stat-trofeus").textContent = String(platinas);
 
-  renderCoverTiles("favorites-grid", favoriteGames, "Nenhum jogo favoritado ainda.", true);
+  renderCoverTiles("favorites-grid", favoriteGames, "Nenhum jogo favoritado ainda.", "minimal");
 
   const statusFilter = document.getElementById("profile-status-filter")?.value || "ALL";
   const filteredCompleted =
     statusFilter === "ALL"
       ? completedGames
       : completedGames.filter((g) => g.status === statusFilter);
-  renderCoverTiles("completed-grid", filteredCompleted, "Nenhum jogo zerado nesse status ainda.", false);
+  renderCoverTiles("completed-grid", filteredCompleted, "Nenhum jogo zerado nesse status ainda.", "full");
+
+  const interestFilter = document.getElementById("profile-interest-filter")?.value || "ALL";
+  const filteredInterests =
+    interestFilter === "ALL"
+      ? interestGames
+      : interestGames.filter((g) => g.status === interestFilter);
+  renderCoverTiles("interests-grid", filteredInterests, "Nenhum jogo adicionado na lista de interesses ainda.", "status");
 
   const feedList = document.getElementById("feed-list");
   if (!games.length) {
@@ -1164,9 +1240,12 @@ function renderProfileAndFeed() {
   feedList.innerHTML = games.map((g) => {
     const game = resolveGameEntry(g.gameKey, g.title, g.cover);
     const safeId = escapeAttr(String(g.id));
-    const statusText = g.status === "FUN"
-      ? "⭐ Apenas Favorito"
-      : `${STATUS_LABELS[g.status] || g.status} • Nota ${g.rating}/10`;
+    let statusText = `${STATUS_LABELS[g.status] || g.status} • Nota ${g.rating}/10`;
+    if (g.status === "FUN") {
+      statusText = "⭐ Apenas Favorito";
+    } else if (isInterestGame(g)) {
+      statusText = STATUS_LABELS[g.status] || g.status;
+    }
     return `
       <article class="feed-item">
         <div class="feed-item-main">
@@ -1200,8 +1279,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderAvatarPicker("edit");
   setupManualGameFilter();
   loadManualCatalogJson();
+  updateRatingFieldState();
 
+  const savedTab = localStorage.getItem(STORAGE_ACTIVE_TAB_KEY) || "profile";
   const sb = getActiveSupabase();
+
   if (sb) {
     sb.auth.onAuthStateChange(async (_event, session) => {
       if (session?.user) {
@@ -1213,7 +1295,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (data.session?.user) {
       await syncSupabaseState(data.session.user);
       renderAuthenticatedUI();
-      switchTab("profile");
+      switchTab(savedTab);
     }
     return;
   }
@@ -1221,6 +1303,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   await syncLocalState();
   if (activeSessionState.user) {
     renderAuthenticatedUI();
-    switchTab("profile");
+    switchTab(savedTab);
   }
 });

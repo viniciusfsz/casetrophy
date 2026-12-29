@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>TrophyCase — Plataforma Gamer</title>
 
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -135,10 +135,13 @@
 
       <div class="profile-subtabs" role="tablist">
         <button type="button" role="tab" aria-selected="true" class="subtab-btn active" id="subtab-favorites" onclick="switchProfileSubtab('favorites')">
-          ⭐ Jogos Favoritos
+          ⭐ Favoritos
         </button>
         <button type="button" role="tab" aria-selected="false" class="subtab-btn" id="subtab-completed" onclick="switchProfileSubtab('completed')">
-          ✅ Jogos Zerados
+          ✅ Zerados
+        </button>
+        <button type="button" role="tab" aria-selected="false" class="subtab-btn" id="subtab-interests" onclick="switchProfileSubtab('interests')">
+          🎯 Interesses
         </button>
       </div>
 
@@ -156,6 +159,18 @@
           </select>
         </div>
         <div id="completed-grid" class="covers-grid"></div>
+      </div>
+
+      <div id="interests-panel" class="subtab-panel hidden">
+        <div class="filter-bar">
+          <select id="profile-interest-filter" onchange="renderProfileAndFeed()" aria-label="Filtrar por interesse">
+            <option value="ALL">Todos os interesses</option>
+            <option value="INT_BEAT">🎯 Interesse em zerar</option>
+            <option value="INT_PLATINUM">🏆 Interesse em platinar</option>
+            <option value="INT_PLAY">🎮 Interesse em jogar</option>
+          </select>
+        </div>
+        <div id="interests-grid" class="covers-grid"></div>
       </div>
     </section>
 
@@ -180,11 +195,14 @@
         </div>
 
         <div class="select-group-3">
-          <select id="game-status" aria-label="Tipo de conclusão">
+          <select id="game-status" aria-label="Tipo de status" onchange="updateRatingFieldState()">
             <option value="PLATINUM">🏆 Platina</option>
             <option value="STORY">✅ Zerado (História)</option>
             <option value="HUNDRED">💯 100% Conquistas</option>
             <option value="FUN">⭐ Apenas Favorito</option>
+            <option value="INT_BEAT">🎯 Interesse em zerar</option>
+            <option value="INT_PLATINUM">🏅 Interesse em platinar</option>
+            <option value="INT_PLAY">🎮 Interesse em jogar</option>
           </select>
 
           <label for="game-rating" class="sr-only">Nota de 1 a 10</label>
@@ -236,6 +254,6 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=7"></script>
+  <script src="script.js?v=8"></script>
 </body>
 </html>
