@@ -6,6 +6,7 @@ const STORAGE_USERS_KEY = "trophycase_users_v2";
 const STORAGE_SESSION_KEY = "trophycase_session_v2";
 const STORAGE_FORCE_LOCAL_KEY = "trophycase_force_local_v1";
 const STORAGE_ACTIVE_TAB_KEY = "trophycase_active_tab_v1";
+const STORAGE_PROFILE_SECTION_KEY = "trophycase_profile_section_v1";
 const STORAGE_USER_CACHE_KEY = "trophycase_user_cache_v1";
 const STORAGE_POSTS_LOCAL_KEY = "trophycase_posts_v1";
 const STORAGE_REACTIONS_LOCAL_KEY = "trophycase_post_reactions_v1";
@@ -56,24 +57,135 @@ const AVATAR_PRESETS = [
 ];
 const AVATAR_MAP = Object.fromEntries(AVATAR_PRESETS.map((a) => [a.key, a]));
 
-const GAME_CATALOG = [
-  { key: "CS2", label: "Counter-Strike 2", steamId: 730, local: "assets/cs2.png" },
+function buildSteamUrls(steamId) {
+  if (!steamId) return [];
+  const primary = `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${steamId}/header.jpg`;
+  return [
+    primary,
+    `https://cdn.akamai.steamstatic.com/steam/apps/${steamId}/header.jpg`,
+    `https://cdn.cloudflare.steamstatic.com/steam/apps/${steamId}/header.jpg`,
+    `https://steamcdn-a.akamaihd.net/steam/apps/${steamId}/header.jpg`,
+    `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamId}/capsule_616x353.jpg`,
+    `https://wsrv.nl/?url=${encodeURIComponent(primary)}&w=460&output=jpg`,
+  ];
+}
+
+const RAW_GAME_CATALOG = [
+  // Clássicos & Ação / Aventura
   { key: "RDR2", label: "Red Dead Redemption 2", steamId: 1174180, local: "assets/rdr2.png" },
+  { key: "RDR1", label: "Red Dead Redemption", steamId: 2668510, local: "assets/rdr1.png" },
   { key: "GTA5", label: "Grand Theft Auto V", steamId: 271590, local: "assets/gta5.png" },
-  { key: "CP2077", label: "Cyberpunk 2077", steamId: 1091500, local: "assets/cp2077.png" },
-  { key: "WITCHER3", label: "The Witcher 3: Wild Hunt", steamId: 292030, local: "assets/witcher3.png" },
+  { key: "GTA4", label: "Grand Theft Auto IV: Complete Edition", steamId: 12210, local: "assets/gta4.png" },
+  { key: "GTASA", label: "GTA: San Andreas (Definitive)", steamId: 1547000, local: "assets/gtasa.png" },
+  { key: "GTAVC", label: "GTA: Vice City (Definitive)", steamId: 1546990, local: "assets/gtavc.png" },
+  { key: "GTA3", label: "GTA III (Definitive)", steamId: 1546970, local: "assets/gta3.png" },
   { key: "TLOU1", label: "The Last of Us Part I", steamId: 1888930, local: "assets/tlou1.png" },
   { key: "TLOU2", label: "The Last of Us Part II Remastered", steamId: 2531310, local: "assets/tlou2.png" },
+  { key: "UNCHARTED4", label: "Uncharted: Legacy of Thieves Collection", steamId: 1659420, local: "assets/uncharted4.png" },
+  { key: "GOW2018", label: "God of War (2018)", steamId: 1593500, local: "assets/gow2018.png" },
   { key: "GOWR", label: "God of War Ragnarök", steamId: 2322010, local: "assets/gowr.png" },
   { key: "GOT", label: "Ghost of Tsushima Director's Cut", steamId: 2215430, local: "assets/got.png" },
+  { key: "SPIDERMAN", label: "Marvel's Spider-Man Remastered", steamId: 1817070, local: "assets/spiderman.png" },
+  { key: "SPIDERMANMM", label: "Marvel's Spider-Man: Miles Morales", steamId: 1817190, local: "assets/spidermanmm.png" },
+  { key: "SPIDERMAN2", label: "Marvel's Spider-Man 2", steamId: 2651280, local: "assets/spiderman2.png" },
+  { key: "BATMANAA", label: "Batman: Arkham Asylum", steamId: 35140, local: "assets/batmana.png" },
+  { key: "BATMANAC", label: "Batman: Arkham City", steamId: 200260, local: "assets/batmanc.png" },
+  { key: "BATMANAK", label: "Batman: Arkham Knight", steamId: 208650, local: "assets/batmank.png" },
+  { key: "DAYS", label: "Days Gone", steamId: 1259420, local: "assets/daysgone.png" },
+  { key: "DETROIT", label: "Detroit: Become Human", steamId: 1222140, local: "assets/detroit.png" },
+  { key: "DEATHSTRANDING", label: "Death Stranding Director's Cut", steamId: 1850570, local: "assets/deathstranding.png" },
+  { key: "TOMB", label: "Tomb Raider", steamId: 203160, local: "assets/tombraider.png" },
+  { key: "RISETR", label: "Rise of the Tomb Raider", steamId: 391220, local: "assets/risetr.png" },
+  { key: "SHADOWTR", label: "Shadow of the Tomb Raider", steamId: 750920, local: "assets/shadowtr.png" },
+  { key: "AC2", label: "Assassin's Creed II", steamId: 33230, local: "assets/ac2.png" },
+  { key: "ACBF", label: "Assassin's Creed IV: Black Flag", steamId: 242050, local: "assets/acbf.png" },
+  { key: "ACOD", label: "Assassin's Creed Odyssey", steamId: 812140, local: "assets/acod.png" },
+  { key: "ACV", label: "Assassin's Creed Valhalla", steamId: 2208920, local: "assets/acv.png" },
+  { key: "MGS5", label: "Metal Gear Solid V: The Phantom Pain", steamId: 287700, local: "assets/mgs5.png" },
+  { key: "MAFIA1", label: "Mafia: Definitive Edition", steamId: 1030840, local: "assets/mafia1.png" },
+  { key: "MAFIA2", label: "Mafia II: Definitive Edition", steamId: 1030830, local: "assets/mafia2.png" },
+
+  // RPGs & Soulslike
+  { key: "CP2077", label: "Cyberpunk 2077", steamId: 1091500, local: "assets/cp2077.png" },
+  { key: "WITCHER3", label: "The Witcher 3: Wild Hunt", steamId: 292030, local: "assets/witcher3.png" },
   { key: "ELDENRING", label: "Elden Ring", steamId: 1245620, local: "assets/eldenring.png" },
+  { key: "DS1", label: "Dark Souls: Remastered", steamId: 570940, local: "assets/ds1.png" },
+  { key: "DS3", label: "Dark Souls III", steamId: 374320, local: "assets/ds3.png" },
+  { key: "SEKIRO", label: "Sekiro: Shadows Die Twice", steamId: 814380, local: "assets/sekiro.png" },
+  { key: "LIESOFP", label: "Lies of P", steamId: 1627720, local: "assets/liesofp.png" },
+  { key: "WUKONG", label: "Black Myth: Wukong", steamId: 2358720, local: "assets/wukong.png" },
   { key: "BG3", label: "Baldur's Gate 3", steamId: 1086940, local: "assets/bg3.png" },
+  { key: "SKYRIM", label: "The Elder Scrolls V: Skyrim SE", steamId: 489830, local: "assets/skyrim.png" },
+  { key: "FALLOUT4", label: "Fallout 4", steamId: 377160, local: "assets/fallout4.png" },
+  { key: "FALLOUTNV", label: "Fallout: New Vegas", steamId: 22380, local: "assets/falloutnv.png" },
+  { key: "PERSONA5R", label: "Persona 5 Royal", steamId: 1687950, local: "assets/persona5r.png" },
+  { key: "HORIZONZD", label: "Horizon Zero Dawn Remastered", steamId: 2561580, local: "assets/horizonzd.png" },
+  { key: "HORIZONFW", label: "Horizon Forbidden West", steamId: 2420110, local: "assets/horizonfw.png" },
+  { key: "STARFIELD", label: "Starfield", steamId: 1716740, local: "assets/starfield.png" },
+
+  // Terror & Survival
+  { key: "RE2", label: "Resident Evil 2", steamId: 883710, local: "assets/re2.png" },
+  { key: "RE3", label: "Resident Evil 3", steamId: 952060, local: "assets/re3.png" },
   { key: "RE4", label: "Resident Evil 4", steamId: 2050650, local: "assets/re4.png" },
-].map((g) => {
-  const fallback = g.steamId ? `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${g.steamId}/header.jpg` : "";
-  return { ...g, fallback, fallback2: "", cover: g.local || fallback };
+  { key: "RE7", label: "Resident Evil 7 Biohazard", steamId: 418370, local: "assets/re7.png" },
+  { key: "RE8", label: "Resident Evil Village", steamId: 1196590, local: "assets/re8.png" },
+  { key: "SH2", label: "Silent Hill 2", steamId: 2124490, local: "assets/sh2.png" },
+  { key: "ALANWAKE", label: "Alan Wake", steamId: 108710, local: "assets/alanwake.png" },
+  { key: "DEADSPACE", label: "Dead Space", steamId: 1693980, local: "assets/deadspace.png" },
+  { key: "DYINGLIGHT", label: "Dying Light", steamId: 239140, local: "assets/dyinglight.png" },
+  { key: "DYINGLIGHT2", label: "Dying Light 2 Stay Human", steamId: 534380, local: "assets/dyinglight2.png" },
+  { key: "SUBNAUTICA", label: "Subnautica", steamId: 264710, local: "assets/subnautica.png" },
+
+  // FPS, Competitivos & Multiplayer
+  { key: "CS2", label: "Counter-Strike 2", steamId: 730, local: "assets/cs2.png" },
+  { key: "DOOME", label: "DOOM Eternal", steamId: 782330, local: "assets/doometernal.png" },
+  { key: "METROEX", label: "Metro Exodus", steamId: 412020, local: "assets/metroexodus.png" },
+  { key: "FARCRY3", label: "Far Cry 3", steamId: 220240, local: "assets/farcry3.png" },
+  { key: "FARCRY4", label: "Far Cry 4", steamId: 298110, local: "assets/farcry4.png" },
+  { key: "FARCRY5", label: "Far Cry 5", steamId: 552520, local: "assets/farcry5.png" },
+  { key: "R6", label: "Tom Clancy's Rainbow Six Siege", steamId: 359550, local: "assets/r6.png" },
+  { key: "APEX", label: "Apex Legends", steamId: 1172470, local: "assets/apex.png" },
+  { key: "PUBG", label: "PUBG: BATTLEGROUNDS", steamId: 578080, local: "assets/pubg.png" },
+  { key: "RL", label: "Rocket League", steamId: 252950, local: "assets/rl.png" },
+  { key: "ITTAKESTWO", label: "It Takes Two", steamId: 1426210, local: "assets/ittakestwo.png" },
+
+  // Indies & Outros
+  { key: "HOLLOWKNIGHT", label: "Hollow Knight", steamId: 367520, local: "assets/hollowknight.png" },
+  { key: "CUPHEAD", label: "Cuphead", steamId: 268910, local: "assets/cuphead.png" },
+  { key: "CELESTE", label: "Celeste", steamId: 504230, local: "assets/celeste.png" },
+  { key: "HADES", label: "Hades", steamId: 1145360, local: "assets/hades.png" },
+  { key: "STARD", label: "Stardew Valley", steamId: 413150, local: "assets/stardew.png" },
+  { key: "TERRARIA", label: "Terraria", steamId: 105600, local: "assets/terraria.png" },
+  { key: "STRAY", label: "Stray", steamId: 1332010, local: "assets/stray.png" },
+  { key: "EUROTRUCK2", label: "Euro Truck Simulator 2", steamId: 227300, local: "assets/ets2.png" },
+  { key: "FH5", label: "Forza Horizon 5", steamId: 1551360, local: "assets/fh5.png" },
+  { key: "MK1", label: "Mortal Kombat 1", steamId: 1971870, local: "assets/mk1.png" },
+  { key: "MK11", label: "Mortal Kombat 11", steamId: 976310, local: "assets/mk11.png" },
+  { key: "EAFC25", label: "EA SPORTS FC 25", steamId: 2669320, local: "assets/eafc25.png" },
+];
+
+const GAME_CATALOG = RAW_GAME_CATALOG.map((g) => {
+  const urls = [...buildSteamUrls(g.steamId), g.local].filter(Boolean);
+  return {
+    ...g,
+    urls,
+    fallback: urls[0] || "",
+    cover: urls[0] || g.local || "",
+  };
 });
 const GAME_MAP = Object.fromEntries(GAME_CATALOG.map((g) => [g.key, g]));
+
+const GAME_ALIASES = {
+  SPIDERMANREMASTERED: "SPIDERMAN",
+  MILESMORALES: "SPIDERMANMM",
+  UNCHARTED: "UNCHARTED4",
+  RESIDENTEVIL2: "RE2",
+  RESIDENTEVIL3: "RE3",
+  RESIDENTEVIL4: "RE4",
+  RESIDENTEVIL7: "RE7",
+  RESIDENTEVIL8: "RE8",
+  RESIDENTEVILVILLAGE: "RE8",
+};
 
 const hasSupabaseConfig = SUPABASE_URL.startsWith("https://") && SUPABASE_ANON_KEY.trim().length > 0 && Boolean(window.supabase?.createClient);
 const sbClient = hasSupabaseConfig
@@ -117,11 +229,59 @@ document.addEventListener("click", (e) => {
 function writeUserCache(mode, user) { if (user) localStorage.setItem(STORAGE_USER_CACHE_KEY, JSON.stringify({ mode, user })); }
 function readUserCache() { try { return JSON.parse(localStorage.getItem(STORAGE_USER_CACHE_KEY) || "null"); } catch { return null; } }
 function clearBootClasses() {
-  document.documentElement.classList.remove("tc-boot-auth", "tc-boot-guest", "tc-boot-social", "tc-boot-profile", "tc-boot-achievements", "tc-boot-settings");
+  document.documentElement.classList.remove("tc-boot-auth", "tc-boot-guest", "tc-boot-social", "tc-boot-profile");
 }
 function isCompletedGame(g) { return COMPLETED_STATUSES.has(g?.status); }
+
 function resolveGameEntry(gameKey, title = "", cover = "") {
-  return GAME_MAP[gameKey] || { key: gameKey || "GAME", label: title || gameKey || "Jogo", local: null, fallback: cover || "", fallback2: "", cover: cover || "" };
+  const normKey = String(gameKey || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const mappedKey = GAME_ALIASES[normKey] || normKey;
+  if (GAME_MAP[mappedKey]) return GAME_MAP[mappedKey];
+
+  const normTitle = String(title || "").toLowerCase().trim();
+  if (normTitle) {
+    const byTitle = GAME_CATALOG.find(
+      (g) => g.label.toLowerCase() === normTitle || g.label.toLowerCase().includes(normTitle) || normTitle.includes(g.label.toLowerCase())
+    );
+    if (byTitle) return byTitle;
+  }
+
+  const steamMatch = String(cover || "").match(/\/apps\/(\d+)\//);
+  if (steamMatch) {
+    const urls = buildSteamUrls(steamMatch[1]);
+    return {
+      key: gameKey || "GAME",
+      label: title || gameKey || "Jogo",
+      local: "",
+      urls,
+      fallback: urls[0] || "",
+      cover: urls[0] || "",
+    };
+  }
+
+  const isHttp = typeof cover === "string" && /^https?:\/\//i.test(cover);
+  const urls = isHttp ? [cover, `https://wsrv.nl/?url=${encodeURIComponent(cover)}&w=460&output=jpg`] : (cover ? [cover] : []);
+  return {
+    key: gameKey || "GAME",
+    label: title || gameKey || "Jogo",
+    local: isHttp ? "" : (cover || ""),
+    urls,
+    fallback: urls[0] || "",
+    cover: cover || "",
+  };
+}
+
+function advanceImgFallback(img) {
+  if (!img) return;
+  const idx = Number(img.dataset.fi || 0);
+  const urls = (img.dataset.urls || "").split("|").filter(Boolean);
+  if (idx < urls.length) {
+    img.dataset.fi = String(idx + 1);
+    img.src = urls[idx];
+    return;
+  }
+  img.onerror = null;
+  if (img.dataset.svg) img.src = img.dataset.svg;
 }
 
 function setFeedback(elId, message, type = "error") {
@@ -149,8 +309,15 @@ function formatPostDate(iso) {
 }
 
 function buildImgTag(game, cls, alt) {
-  const src = game?.local || game?.fallback || "";
-  return `<img class="${cls}" src="${escapeAttr(src)}" alt="${escapeAttr(alt)}" loading="lazy" data-label="${escapeAttr(game?.key || "GAME")}" data-fb="${escapeAttr(game?.fallback || "")}" data-fb2="${escapeAttr(game?.fallback2 || "")}" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;return;}if(this.dataset.fb2 && this.src!==this.dataset.fb2){this.src=this.dataset.fb2;return;}const d=document.createElement('div');d.className='feed-cover-fallback';d.textContent=this.dataset.label||'GAME';this.replaceWith(d);">`;
+  const urls = Array.isArray(game?.urls) && game.urls.length
+    ? game.urls
+    : [game?.fallback, game?.local, game?.cover].filter(Boolean);
+  const src = urls[0] || "";
+  const label = game?.label || game?.key || "GAME";
+  const svgFallback = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="460" height="215" viewBox="0 0 460 215"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1d2433"/><stop offset="100%" stop-color="#0d111a"/></linearGradient></defs><rect width="460" height="215" rx="12" fill="url(#bg)"/><text x="230" y="114" text-anchor="middle" font-family="Arial,sans-serif" font-size="18" font-weight="700" fill="#e5b82e">${label}</text></svg>`
+  )}`;
+  return `<img class="${cls}" src="${escapeAttr(src || svgFallback)}" alt="${escapeAttr(alt)}" loading="lazy" referrerpolicy="no-referrer" data-fi="1" data-urls="${escapeAttr(urls.join("|"))}" data-svg="${escapeAttr(svgFallback)}" onerror="advanceImgFallback(this)">`;
 }
 
 function renderEmojiBar() {
@@ -790,18 +957,31 @@ function toggleAuth(mode) {
   document.getElementById("form-register")?.classList.toggle("hidden", isLogin);
 }
 
+function switchProfileSection(section) {
+  const valid = ["games", "achievements", "settings"].includes(section) ? section : "games";
+  localStorage.setItem(STORAGE_PROFILE_SECTION_KEY, valid);
+  document.getElementById("subtab-games")?.classList.toggle("active", valid === "games");
+  document.getElementById("subtab-achievements")?.classList.toggle("active", valid === "achievements");
+  document.getElementById("subtab-settings")?.classList.toggle("active", valid === "settings");
+  document.getElementById("profile-games-panel")?.classList.toggle("hidden", valid !== "games");
+  document.getElementById("profile-achievements-panel")?.classList.toggle("hidden", valid !== "achievements");
+  document.getElementById("profile-settings-panel")?.classList.toggle("hidden", valid !== "settings");
+  if (valid === "settings") syncSettingsForm();
+}
+
 function switchTab(tab) {
   setFeedFeedback(""); setSettingsFeedback(""); setPostFeedback("");
-  const validTab = ["social", "profile", "achievements", "settings"].includes(tab) ? tab : "profile";
+  const validTab = tab === "social" ? "social" : "profile";
   localStorage.setItem(STORAGE_ACTIVE_TAB_KEY, validTab);
   clearBootClasses();
-  const sections = { social: "social-feed-section", profile: "profile-section", achievements: "achievements-section", settings: "settings-section" };
-  Object.entries(sections).forEach(([key, id]) => document.getElementById(id)?.classList.toggle("hidden", key !== validTab));
+  document.getElementById("social-feed-section")?.classList.toggle("hidden", validTab !== "social");
+  document.getElementById("profile-section")?.classList.toggle("hidden", validTab !== "profile");
   document.getElementById("nav-btn-social")?.classList.toggle("active", validTab === "social");
   document.getElementById("nav-btn-profile")?.classList.toggle("active", validTab === "profile");
-  document.getElementById("bottom-btn-achievements")?.classList.toggle("active", validTab === "achievements");
-  document.getElementById("bottom-btn-settings")?.classList.toggle("active", validTab === "settings");
-  if (validTab === "settings") syncSettingsForm();
+  if (validTab === "profile") {
+    const savedSection = localStorage.getItem(STORAGE_PROFILE_SECTION_KEY) || "games";
+    switchProfileSection(savedSection);
+  }
   if (validTab === "social") {
     loadCommunityProfiles();
     loadFeedPosts();
@@ -908,11 +1088,12 @@ async function logout() {
   }
   setSessionEmail(null);
   localStorage.removeItem(STORAGE_ACTIVE_TAB_KEY);
+  localStorage.removeItem(STORAGE_PROFILE_SECTION_KEY);
   localStorage.removeItem(STORAGE_USER_CACHE_KEY);
   clearBootClasses();
   activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
   communityProfiles = []; feedPosts = []; postReactions = {}; postComments = {}; selectedStoryProfileId = null;
-  ["nav-actions", "bottom-nav", "social-feed-section", "profile-section", "achievements-section", "settings-section"].forEach((id) => document.getElementById(id)?.classList.add("hidden"));
+  ["nav-actions", "social-feed-section", "profile-section"].forEach((id) => document.getElementById(id)?.classList.add("hidden"));
   document.getElementById("auth-section")?.classList.remove("hidden");
   toggleAuth("login");
 }
@@ -958,6 +1139,7 @@ async function addGame(event) {
       if (idx !== -1) { users[idx].games = [{ id: String(Date.now()), gameKey: game.key, title: game.label, cover: game.cover, status, rating, favorite }, ...(users[idx].games || [])]; saveUsers(users); activeSessionState.games = users[idx].games; }
     }
     renderProfileAndFeed();
+    setFeedFeedback("Jogo adicionado ao perfil!", "warn");
   } finally { isSubmittingGame = false; }
 }
 
@@ -1015,7 +1197,6 @@ function renderAuthenticatedUI() {
   if (!activeSessionState.user) return;
   document.getElementById("auth-section")?.classList.add("hidden");
   document.getElementById("nav-actions")?.classList.remove("hidden");
-  document.getElementById("bottom-nav")?.classList.remove("hidden");
   renderProfileAndFeed();
   loadCommunityProfiles();
   loadFeedPosts();

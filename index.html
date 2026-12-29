@@ -14,7 +14,7 @@
           return k.indexOf("sb-") === 0 && k.indexOf("-auth-token") !== -1;
         });
         var savedTab = localStorage.getItem("trophycase_active_tab_v1") || "profile";
-        if (savedTab !== "social" && savedTab !== "profile" && savedTab !== "achievements" && savedTab !== "settings") {
+        if (savedTab !== "social" && savedTab !== "profile") {
           savedTab = "profile";
         }
         var root = document.documentElement;
@@ -30,7 +30,7 @@
     })();
   </script>
 
-  <link rel="stylesheet" href="style.css?v=20">
+  <link rel="stylesheet" href="style.css?v=22">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -162,82 +162,85 @@
         <div class="stat-card"><span class="stat-val" id="stat-trofeus">0</span><span class="stat-label">Platinas</span></div>
       </div>
 
-      <div class="profile-subtabs" role="tablist">
-        <button type="button" role="tab" aria-selected="true" class="subtab-btn active" id="subtab-favorites" onclick="switchProfileSubtab('favorites')">⭐ Jogos Favoritos</button>
-        <button type="button" role="tab" aria-selected="false" class="subtab-btn" id="subtab-completed" onclick="switchProfileSubtab('completed')">✅ Jogos Zerados</button>
+      <div class="profile-subtabs profile-main-subtabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" class="subtab-btn active" id="subtab-games" onclick="switchProfileSection('games')">🎮 Jogos</button>
+        <button type="button" role="tab" aria-selected="false" class="subtab-btn" id="subtab-achievements" onclick="switchProfileSection('achievements')">🏆 Conquistas</button>
+        <button type="button" role="tab" aria-selected="false" class="subtab-btn" id="subtab-settings" onclick="switchProfileSection('settings')">⚙️ Configurar Perfil</button>
       </div>
 
-      <div id="favorites-panel" class="subtab-panel"><div id="favorites-grid" class="covers-grid"></div></div>
-      <div id="completed-panel" class="subtab-panel hidden">
-        <div class="filter-bar">
-          <select id="profile-status-filter" onchange="renderProfileAndFeed()" aria-label="Filtrar por conclusão">
-            <option value="ALL">Todos os zerados</option>
-            <option value="PLATINUM">🏆 Platina</option>
-            <option value="STORY">✅ Zerado (História)</option>
-            <option value="HUNDRED">💯 100% Conquistas</option>
-          </select>
-        </div>
-        <div id="completed-grid" class="covers-grid"></div>
-      </div>
-    </section>
-
-    <section id="achievements-section" class="card hidden" aria-label="Conquistas e registro de jogos">
-      <h3>Conquistas — Registrar Jogo</h3>
-      <div id="feed-feedback" class="auth-feedback hidden" role="alert"></div>
-
-      <form onsubmit="addGame(event)" class="game-form">
-        <div class="game-picker">
-          <label for="game-filter" class="sr-only">Filtrar catálogo manual</label>
-          <input type="search" id="game-filter" placeholder="Filtrar lista manual (ex: Resident Evil, Uncharted, GTA)..." autocomplete="off">
-          <label for="game-select" class="sr-only">Escolher jogo da Steam</label>
-          <select id="game-select" aria-label="Escolher jogo da Steam" required></select>
+      <div id="profile-games-panel" class="profile-section-panel">
+        <div class="profile-subtabs" role="tablist">
+          <button type="button" role="tab" aria-selected="true" class="subtab-btn active" id="subtab-favorites" onclick="switchProfileSubtab('favorites')">⭐ Jogos Favoritos</button>
+          <button type="button" role="tab" aria-selected="false" class="subtab-btn" id="subtab-completed" onclick="switchProfileSubtab('completed')">✅ Jogos Zerados</button>
         </div>
 
-        <div class="select-group-3">
-          <select id="game-status" aria-label="Tipo de conclusão">
-            <option value="PLATINUM">🏆 Platina</option>
-            <option value="STORY">✅ Zerado</option>
-            <option value="FUN">⭐ Apenas Favorito</option>
-          </select>
-          <label for="game-rating" class="sr-only">Nota de 1 a 10</label>
-          <input type="number" id="game-rating" min="1" max="10" step="0.1" placeholder="Nota (1-10)" required>
-          <label class="fav-toggle"><input type="checkbox" id="game-favorite"><span>⭐ Favorito</span></label>
-        </div>
-
-        <button type="submit" class="cta-btn">Adicionar ao Perfil e Conquistas</button>
-      </form>
-
-      <div class="feed-list" id="feed-list"></div>
-    </section>
-
-    <section id="settings-section" class="card hidden" aria-label="Configurar perfil">
-      <h3>Configurar Perfil</h3>
-      <div id="settings-feedback" class="auth-feedback hidden" role="alert"></div>
-
-      <form onsubmit="saveProfileSettings(event)" class="form-panel">
-        <label for="edit-nick">Nickname</label>
-        <input type="text" id="edit-nick" placeholder="Seu nickname" required>
-
-        <div class="avatar-picker-block">
-          <div class="avatar-picker-header">
-            <span>Personagem da foto de perfil</span>
-            <span id="edit-avatar-label" class="avatar-picker-label">Joel (TLOU I)</span>
+        <div id="favorites-panel" class="subtab-panel"><div id="favorites-grid" class="covers-grid"></div></div>
+        <div id="completed-panel" class="subtab-panel hidden">
+          <div class="filter-bar">
+            <select id="profile-status-filter" onchange="renderProfileAndFeed()" aria-label="Filtrar por conclusão">
+              <option value="ALL">Todos os zerados</option>
+              <option value="PLATINUM">🏆 Platina</option>
+              <option value="STORY">✅ Zerado (História)</option>
+              <option value="HUNDRED">💯 100% Conquistas</option>
+            </select>
           </div>
-          <input type="hidden" id="edit-avatar" value="JOEL">
-          <div id="edit-avatar-grid" class="avatar-picker-grid-6" role="radiogroup" aria-label="Alterar foto de perfil"></div>
+          <div id="completed-grid" class="covers-grid"></div>
         </div>
+      </div>
 
-        <button type="submit" id="btn-save-settings" class="cta-btn">Salvar Alterações</button>
-      </form>
+      <div id="profile-achievements-panel" class="profile-section-panel hidden">
+        <h3>Conquistas — Registrar Jogo</h3>
+        <div id="feed-feedback" class="auth-feedback hidden" role="alert"></div>
+
+        <form onsubmit="addGame(event)" class="game-form">
+          <div class="game-picker">
+            <label for="game-filter" class="sr-only">Filtrar catálogo manual</label>
+            <input type="search" id="game-filter" placeholder="Filtrar lista manual (ex: Resident Evil, Uncharted, GTA)..." autocomplete="off">
+            <label for="game-select" class="sr-only">Escolher jogo da Steam</label>
+            <select id="game-select" aria-label="Escolher jogo da Steam" required></select>
+          </div>
+
+          <div class="select-group-3">
+            <select id="game-status" aria-label="Tipo de conclusão">
+              <option value="PLATINUM">🏆 Platina</option>
+              <option value="STORY">✅ Zerado</option>
+              <option value="FUN">⭐ Apenas Favorito</option>
+            </select>
+            <label for="game-rating" class="sr-only">Nota de 1 a 10</label>
+            <input type="number" id="game-rating" min="1" max="10" step="0.1" placeholder="Nota (1-10)" required>
+            <label class="fav-toggle"><input type="checkbox" id="game-favorite"><span>⭐ Favorito</span></label>
+          </div>
+
+          <button type="submit" class="cta-btn">Adicionar ao Perfil e Conquistas</button>
+        </form>
+
+        <div class="feed-list" id="feed-list"></div>
+      </div>
+
+      <div id="profile-settings-panel" class="profile-section-panel hidden">
+        <h3>Configurar Perfil</h3>
+        <div id="settings-feedback" class="auth-feedback hidden" role="alert"></div>
+
+        <form onsubmit="saveProfileSettings(event)" class="form-panel">
+          <label for="edit-nick">Nickname</label>
+          <input type="text" id="edit-nick" placeholder="Seu nickname" required>
+
+          <div class="avatar-picker-block">
+            <div class="avatar-picker-header">
+              <span>Personagem da foto de perfil</span>
+              <span id="edit-avatar-label" class="avatar-picker-label">Joel (TLOU I)</span>
+            </div>
+            <input type="hidden" id="edit-avatar" value="JOEL">
+            <div id="edit-avatar-grid" class="avatar-picker-grid-6" role="radiogroup" aria-label="Alterar foto de perfil"></div>
+          </div>
+
+          <button type="submit" id="btn-save-settings" class="cta-btn">Salvar Alterações</button>
+        </form>
+      </div>
     </section>
-
-    <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Ações inferiores">
-      <button type="button" onclick="switchTab('achievements')" class="bottom-nav-btn" id="bottom-btn-achievements">🏆 Conquistas</button>
-      <button type="button" onclick="switchTab('settings')" class="bottom-nav-btn" id="bottom-btn-settings">⚙️ Configurar Perfil</button>
-    </nav>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=20"></script>
+  <script src="script.js?v=22"></script>
 </body>
 </html>
