@@ -5,10 +5,12 @@ const STORAGE_USERS_KEY = "trophycase_users_v2";
 const STORAGE_SESSION_KEY = "trophycase_session_v2";
 const STORAGE_FORCE_LOCAL_KEY = "trophycase_force_local_v1";
 
+const COMPLETED_STATUSES = new Set(["PLATINUM", "STORY", "HUNDRED"]);
+
 const STATUS_LABELS = {
   PLATINUM: "🏆 Platina",
   STORY: "✅ Zerado (História)",
-  FUN: "⭐️ Favorito",
+  FUN: "⭐ Apenas Favorito",
   HUNDRED: "💯 100% Conquistas",
 };
 
@@ -213,6 +215,10 @@ let activeSessionState = {
 
 let pendingDraftRegister = null;
 let isSubmittingGame = false;
+
+function isCompletedGame(g) {
+  return COMPLETED_STATUSES.has(g?.status);
+}
 
 function resolveGameEntry(gameKey, title = "", cover = "") {
   if (GAME_MAP[gameKey]) return GAME_MAP[gameKey];
@@ -663,7 +669,9 @@ async function addGame(event) {
       return;
     }
     const rating = Math.min(10, Math.max(1, rawRating));
-    const favorite = Boolean(document.getElementById("game-favorite").checked);
+    const favoriteChecked = Boolean(document.getElementById("game-favorite").checked);
+    // Se o status for "FUN" (Apenas Favorito), já entra favoritado automaticamente
+    const favorite = status === "FUN" ? true : favoriteChecked;
 
     const sb = getActiveSupabase();
     if (activeSessionState.mode === "supabase" && sb) {
@@ -770,7 +778,7 @@ function buildImgTag(game, cls, alt) {
   return `<img class="${cls}" src="${escapeAttr(src)}" alt="${escapeAttr(alt)}" loading="lazy" data-fb="${escapeAttr(fb)}" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;return;}const d=document.createElement('div');d.className='feed-cover-fallback';d.textContent='${label}';this.replaceWith(d);">`;
 }
 
-function renderCoverTiles(containerId, list, emptyMsg) {
+function renderCoverTiles(containerId, list, emptyMsg, minimal = false) {
   const el = document.getElementById(containerId);
   if (!el) return;
   if (!list.length) {
@@ -779,12 +787,15 @@ function renderCoverTiles(containerId, list, emptyMsg) {
   }
   el.innerHTML = list.map((g) => {
     const game = resolveGameEntry(g.gameKey, g.title, g.cover);
+    const metaHtml = minimal
+      ? ""
+      : `<span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span>`;
     return `
       <div class="cover-tile">
         ${buildImgTag(game, "", `Capa de ${g.title}`)}
         <div class="cover-tile-body">
-          <strong>${g.favorite ? "⭐ " : ""}${escapeHtml(g.title)}</strong>
-          <span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span>
+          <strong>${escapeHtml(g.title)}</strong>
+          ${metaHtml}
         </div>
       </div>
     `;
@@ -805,18 +816,29 @@ function renderProfileAndFeed() {
   document.getElementById("profile-platform-display").textContent = user.platform || preset.label;
 
   const games = activeSessionState.games || [];
-  const total = games.length;
-  const avg = total ? (games.reduce((acc, g) => acc + Number(g.rating || 0), 0) / total).toFixed(1) : "0";
-  const platinas = games.filter((g) => g.status === "PLATINUM" || g.status === "HUNDRED").length;
+  const completedGames = games.filter(isCompletedGame);
+  const favoriteGames = games.filter((g) => g.favorite || g.status === "FUN");
 
-  document.getElementById("stat-zerados").textContent = String(total);
+  const totalCompleted = completedGames.length;
+  const avg = totalCompleted
+    ? (completedGames.reduce((acc, g) => acc + Number(g.rating || 0), 0) / totalCompleted).toFixed(1)
+    : "0";
+  const platinas = completedGames.filter((g) => g.status === "PLATINUM" || g.status === "HUNDRED").length;
+
+  document.getElementById("stat-zerados").textContent = String(totalCompleted);
   document.getElementById("stat-nota").textContent = avg;
   document.getElementById("stat-trofeus").textContent = String(platinas);
 
-  renderCoverTiles("favorites-grid", games.filter((g) => g.favorite), "Nenhum jogo favoritado ainda.");
+  // Aba Favoritos: apenas capa e título (minimal = true)
+  renderCoverTiles("favorites-grid", favoriteGames, "Nenhum jogo favoritado ainda.", true);
+
+  // Aba Zerados: apenas PLATINUM, STORY e HUNDRED
   const statusFilter = document.getElementById("profile-status-filter")?.value || "ALL";
-  const filtered = statusFilter === "ALL" ? games : games.filter((g) => g.status === statusFilter);
-  renderCoverTiles("completed-grid", filtered, "Nenhum jogo nesse status ainda.");
+  const filteredCompleted =
+    statusFilter === "ALL"
+      ? completedGames
+      : completedGames.filter((g) => g.status === statusFilter);
+  renderCoverTiles("completed-grid", filteredCompleted, "Nenhum jogo zerado nesse status ainda.", false);
 
   const feedList = document.getElementById("feed-list");
   if (!games.length) {
@@ -827,13 +849,16 @@ function renderProfileAndFeed() {
   feedList.innerHTML = games.map((g) => {
     const game = resolveGameEntry(g.gameKey, g.title, g.cover);
     const safeId = escapeAttr(String(g.id));
+    const statusText = g.status === "FUN"
+      ? "⭐ Apenas Favorito"
+      : `${STATUS_LABELS[g.status] || g.status} • Nota ${g.rating}/10`;
     return `
       <article class="feed-item">
         <div class="feed-item-main">
           ${buildImgTag(game, "feed-cover", `Capa de ${g.title}`)}
           <div>
             <strong>${escapeHtml(g.title)}</strong>
-            <span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • Nota ${g.rating}/10</span>
+            <span>${escapeHtml(statusText)}</span>
           </div>
         </div>
         <div class="feed-actions">
