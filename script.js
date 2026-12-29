@@ -1080,17 +1080,20 @@ async function addGame(event) {
 
     const sb = getActiveSupabase();
     if (activeSessionState.mode === "supabase" && sb) {
-      const { error } = await sb.from("user_games").insert({
+      const payload = {
         user_id: activeSessionState.user.id,
         game_key: game.key,
         title: game.label,
         cover: game.cover,
         status,
-        rating,
         favorite,
-      });
+        ...(isInterest ? { rating: null } : { rating }),
+      };
+
+      const { error } = await sb.from("user_games").insert(payload);
 
       if (error) {
+        console.error("Supabase insert error:", error);
         saveGameLocally({
           id: String(Date.now()),
           gameKey: game.key,
