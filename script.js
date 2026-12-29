@@ -8,8 +8,20 @@ const STORAGE_FORCE_LOCAL_KEY = "trophycase_force_local_v1";
 const STORAGE_ACTIVE_TAB_KEY = "trophycase_active_tab_v1";
 const STORAGE_USER_CACHE_KEY = "trophycase_user_cache_v1";
 const STORAGE_POSTS_LOCAL_KEY = "trophycase_posts_v1";
+const STORAGE_REACTIONS_LOCAL_KEY = "trophycase_post_reactions_v1";
+const STORAGE_COMMENTS_LOCAL_KEY = "trophycase_post_comments_v1";
 
 const EMOJI_PRESETS = ["🏆", "🔥", "🎮", "⭐", "💯", "👏", "😂", "💀", "🚀", "❤️"];
+
+const REACTIONS = [
+  { key: "like", label: "Curtir", emoji: "👍" },
+  { key: "love", label: "Amei", emoji: "❤️" },
+  { key: "haha", label: "Haha", emoji: "😂" },
+  { key: "wow", label: "Uau", emoji: "😮" },
+  { key: "sad", label: "Triste", emoji: "😢" },
+  { key: "angry", label: "Grr", emoji: "😡" },
+];
+const REACTION_MAP = Object.fromEntries(REACTIONS.map((r) => [r.key, r]));
 
 const COMPLETED_STATUSES = new Set(["PLATINUM", "STORY", "HUNDRED"]);
 const STATUS_LABELS = {
@@ -76,6 +88,10 @@ function getActiveSupabase() { return sbClient && !isLocalForced() ? sbClient : 
 let activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
 let communityProfiles = [];
 let feedPosts = [];
+let postReactions = {};
+let postComments = {};
+let openCommentsPostIds = new Set();
+let openPickerPostId = null;
 let postsChannel = null;
 let selectedStoryProfileId = null;
 let pendingDraftRegister = null;
@@ -88,6 +104,13 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && activeSessionState.user) {
     loadCommunityProfiles();
     loadFeedPosts();
+  }
+});
+
+document.addEventListener("click", (e) => {
+  if (openPickerPostId && !e.target.closest(".reaction-wrapper")) {
+    openPickerPostId = null;
+    renderPostsFeed();
   }
 });
 
@@ -201,6 +224,12 @@ function readLocalPosts() {
 function writeLocalPosts(posts) {
   try { localStorage.setItem(STORAGE_POSTS_LOCAL_KEY, JSON.stringify(posts.slice(0, 60))); } catch {}
 }
+function readLocalJson(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+function writeLocalJson(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+}
 
 async function uploadPostMediaToSupabase(file, userId) {
   const sb = getActiveSupabase();
@@ -211,6 +240,50 @@ async function uploadPostMediaToSupabase(file, userId) {
   if (error) throw error;
   const { data } = sb.storage.from(STORAGE_MEDIA_BUCKET).getPublicUrl(path);
   return data?.publicUrl || null;
+}
+
+async function loadPostInteractions() {
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const postIds = feedPosts.map((p) => p.id);
+    if (!postIds.length) {
+      postReactions = {};
+      postComments = {};
+      return;
+    }
+
+    const [{ data: rxData }, { data: cmData }] = await Promise.all([
+      sb.from("post_reactions").select("post_id, user_id, reaction").in("post_id", postIds),
+      sb.from("post_comments").select("id, post_id, author_id, author_nick, author_badge, content, created_at").in("post_id", postIds).order("created_at", { ascending: true }),
+    ]);
+
+    const rxMap = {};
+    (rxData || []).forEach((r) => {
+      const pid = String(r.post_id);
+      if (!rxMap[pid]) rxMap[pid] = [];
+      rxMap[pid].push({ userId: String(r.user_id), reaction: r.reaction });
+    });
+    postReactions = rxMap;
+
+    const cmMap = {};
+    (cmData || []).forEach((c) => {
+      const pid = String(c.post_id);
+      if (!cmMap[pid]) cmMap[pid] = [];
+      cmMap[pid].push({
+        id: String(c.id),
+        authorId: String(c.author_id || ""),
+        authorNick: c.author_nick || "Jogador",
+        authorBadge: c.author_badge || AVATAR_PRESETS[0].key,
+        content: c.content || "",
+        createdAt: c.created_at || "",
+      });
+    });
+    postComments = cmMap;
+    return;
+  }
+
+  postReactions = readLocalJson(STORAGE_REACTIONS_LOCAL_KEY, {});
+  postComments = readLocalJson(STORAGE_COMMENTS_LOCAL_KEY, {});
 }
 
 async function loadFeedPosts() {
@@ -233,11 +306,13 @@ async function loadFeedPosts() {
         mediaType: p.media_type || "",
         createdAt: p.created_at || "",
       }));
+      await loadPostInteractions();
       renderPostsFeed();
       return;
     }
   }
   feedPosts = readLocalPosts();
+  await loadPostInteractions();
   renderPostsFeed();
 }
 
@@ -248,6 +323,12 @@ function subscribePostsRealtime() {
     .channel("public:posts")
     .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, () => {
       loadFeedPosts();
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "post_reactions" }, () => {
+      loadPostInteractions().then(renderPostsFeed);
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "post_comments" }, () => {
+      loadPostInteractions().then(renderPostsFeed);
     })
     .subscribe();
 }
@@ -348,6 +429,119 @@ async function deletePost(postId) {
     writeLocalPosts(feedPosts.filter((p) => String(p.id) !== String(postId)));
   }
   feedPosts = feedPosts.filter((p) => String(p.id) !== String(postId));
+  delete postReactions[String(postId)];
+  delete postComments[String(postId)];
+  renderPostsFeed();
+}
+
+function toggleReactionPicker(postId) {
+  openPickerPostId = openPickerPostId === String(postId) ? null : String(postId);
+  renderPostsFeed();
+}
+
+async function setPostReaction(postId, reactionKey) {
+  const user = activeSessionState.user;
+  if (!user) return;
+  const pid = String(postId);
+  const myId = String(activeSessionState.mode === "supabase" ? user.id : (user.email || user.id));
+  openPickerPostId = null;
+
+  const list = postReactions[pid] ? [...postReactions[pid]] : [];
+  const existingIdx = list.findIndex((r) => String(r.userId) === myId);
+  const isRemoving = existingIdx !== -1 && list[existingIdx].reaction === reactionKey;
+
+  if (isRemoving) list.splice(existingIdx, 1);
+  else if (existingIdx !== -1) list[existingIdx] = { userId: myId, reaction: reactionKey };
+  else list.push({ userId: myId, reaction: reactionKey });
+
+  postReactions[pid] = list;
+  renderPostsFeed();
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    if (isRemoving) {
+      await sb.from("post_reactions").delete().eq("post_id", postId).eq("user_id", user.id);
+    } else {
+      await sb.from("post_reactions").upsert(
+        { post_id: postId, user_id: user.id, reaction: reactionKey },
+        { onConflict: "post_id,user_id" }
+      );
+    }
+  } else {
+    writeLocalJson(STORAGE_REACTIONS_LOCAL_KEY, postReactions);
+  }
+}
+
+function toggleCommentsBox(postId) {
+  const pid = String(postId);
+  if (openCommentsPostIds.has(pid)) openCommentsPostIds.delete(pid);
+  else openCommentsPostIds.add(pid);
+  renderPostsFeed();
+}
+
+async function handleCreateComment(event, postId) {
+  event.preventDefault();
+  const user = activeSessionState.user;
+  if (!user) return;
+  const pid = String(postId);
+  const input = document.getElementById(`comment-input-${pid}`);
+  const content = (input?.value || "").trim();
+  if (!content) return;
+  input.value = "";
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { data, error } = await sb
+      .from("post_comments")
+      .insert({
+        post_id: postId,
+        author_id: user.id,
+        author_nick: user.nick,
+        author_badge: user.badge || AVATAR_PRESETS[0].key,
+        content,
+      })
+      .select("id, post_id, author_id, author_nick, author_badge, content, created_at")
+      .single();
+
+    if (error) return setPostFeedback(error.message, "error");
+    if (!postComments[pid]) postComments[pid] = [];
+    postComments[pid].push({
+      id: String(data.id),
+      authorId: String(data.author_id),
+      authorNick: data.author_nick,
+      authorBadge: data.author_badge,
+      content: data.content,
+      createdAt: data.created_at,
+    });
+  } else {
+    if (!postComments[pid]) postComments[pid] = [];
+    postComments[pid].push({
+      id: String(Date.now()),
+      authorId: String(user.email || user.id),
+      authorNick: user.nick,
+      authorBadge: user.badge || AVATAR_PRESETS[0].key,
+      content,
+      createdAt: new Date().toISOString(),
+    });
+    writeLocalJson(STORAGE_COMMENTS_LOCAL_KEY, postComments);
+  }
+
+  openCommentsPostIds.add(pid);
+  renderPostsFeed();
+}
+
+async function deleteComment(postId, commentId) {
+  const pid = String(postId);
+  const cid = String(commentId);
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { error } = await sb.from("post_comments").delete().eq("id", commentId);
+    if (error) return setPostFeedback(error.message, "error");
+  }
+  postComments[pid] = (postComments[pid] || []).filter((c) => String(c.id) !== cid);
+  if (activeSessionState.mode !== "supabase") {
+    writeLocalJson(STORAGE_COMMENTS_LOCAL_KEY, postComments);
+  }
   renderPostsFeed();
 }
 
@@ -359,8 +553,10 @@ function renderPostsFeed() {
     return;
   }
   const currentUser = activeSessionState.user;
+  const myId = currentUser ? String(activeSessionState.mode === "supabase" ? currentUser.id : (currentUser.email || currentUser.id)) : "";
 
   list.innerHTML = feedPosts.map((p) => {
+    const pid = String(p.id);
     const preset = AVATAR_MAP[p.authorBadge] || AVATAR_PRESETS[0];
     const isOwner = currentUser && (
       String(p.userId) === String(currentUser.id) ||
@@ -369,12 +565,44 @@ function renderPostsFeed() {
 
     let mediaHtml = "";
     if (p.mediaUrl) {
-      if (p.mediaType === "video") {
-        mediaHtml = `<div class="post-media-box"><video src="${escapeAttr(p.mediaUrl)}" controls playsinline preload="metadata"></video></div>`;
-      } else {
-        mediaHtml = `<div class="post-media-box"><img src="${escapeAttr(p.mediaUrl)}" alt="Mídia da postagem" loading="lazy"></div>`;
-      }
+      mediaHtml = p.mediaType === "video"
+        ? `<div class="post-media-box"><video src="${escapeAttr(p.mediaUrl)}" controls playsinline preload="metadata"></video></div>`
+        : `<div class="post-media-box"><img src="${escapeAttr(p.mediaUrl)}" alt="Mídia da postagem" loading="lazy"></div>`;
     }
+
+    const reactions = postReactions[pid] || [];
+    const myReactionObj = reactions.find((r) => String(r.userId) === myId);
+    const myReaction = myReactionObj ? REACTION_MAP[myReactionObj.reaction] : null;
+    const uniqueEmojis = [...new Set(reactions.map((r) => REACTION_MAP[r.reaction]?.emoji).filter(Boolean))].slice(0, 3);
+
+    const comments = postComments[pid] || [];
+    const commentsOpen = openCommentsPostIds.has(pid);
+
+    const pickerHtml = REACTIONS.map((r) => `
+      <button type="button" class="reaction-option" title="${escapeAttr(r.label)}" onclick="setPostReaction('${escapeAttr(pid)}', '${r.key}')">${r.emoji}</button>
+    `).join("");
+
+    const commentsListHtml = comments.length
+      ? comments.map((c) => {
+          const cp = AVATAR_MAP[c.authorBadge] || AVATAR_PRESETS[0];
+          const canDel = currentUser && (String(c.authorId) === myId || isOwner);
+          return `
+            <div class="comment-item">
+              <img class="comment-avatar" src="${escapeAttr(cp.src)}" alt="${escapeAttr(c.authorNick)}" data-fb="${escapeAttr(cp.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
+              <div class="comment-bubble">
+                <div class="comment-head">
+                  <strong>${escapeHtml(c.authorNick)}</strong>
+                  <span>
+                    ${escapeHtml(formatPostDate(c.createdAt))}
+                    ${canDel ? ` • <button type="button" class="comment-del-btn" onclick="deleteComment('${escapeAttr(pid)}', '${escapeAttr(String(c.id))}')">Excluir</button>` : ""}
+                  </span>
+                </div>
+                <p class="comment-text">${escapeHtml(c.content)}</p>
+              </div>
+            </div>
+          `;
+        }).join("")
+      : `<span style="font-size:12px;color:var(--muted);">Nenhum comentário ainda.</span>`;
 
     return `
       <article class="post-card">
@@ -386,10 +614,46 @@ function renderPostsFeed() {
               <span>${escapeHtml(formatPostDate(p.createdAt))}</span>
             </div>
           </div>
-          ${isOwner ? `<button type="button" class="nav-btn logout-btn" onclick="deletePost('${escapeAttr(String(p.id))}')">Excluir</button>` : ""}
+          ${isOwner ? `<button type="button" class="nav-btn logout-btn" onclick="deletePost('${escapeAttr(pid)}')">Excluir</button>` : ""}
         </div>
+
         ${p.content ? `<p class="post-text">${escapeHtml(p.content)}</p>` : ""}
         ${mediaHtml}
+
+        ${(reactions.length || comments.length) ? `
+          <div class="post-stats-bar">
+            <div class="post-stats-reactions">
+              ${uniqueEmojis.length ? `<span class="post-reaction-bubbles">${uniqueEmojis.join("")}</span><span>${reactions.length}</span>` : ""}
+            </div>
+            <span>${comments.length ? `${comments.length} ${comments.length === 1 ? "comentário" : "comentários"}` : ""}</span>
+          </div>
+        ` : ""}
+
+        <div class="post-action-bar">
+          <div class="reaction-wrapper ${openPickerPostId === pid ? "open" : ""}">
+            <div class="reaction-picker">${pickerHtml}</div>
+            <button type="button"
+              class="post-action-btn ${myReaction ? `reacted-${myReaction.key}` : ""}"
+              onclick="toggleReactionPicker('${escapeAttr(pid)}')">
+              <span>${myReaction ? myReaction.emoji : "👍"}</span>
+              <span>${myReaction ? myReaction.label : "Curtir"}</span>
+            </button>
+          </div>
+          <button type="button" class="post-action-btn" onclick="toggleCommentsBox('${escapeAttr(pid)}')">
+            <span>💬</span>
+            <span>Comentar</span>
+          </button>
+        </div>
+
+        ${commentsOpen ? `
+          <div class="post-comments-box">
+            <div class="comments-list">${commentsListHtml}</div>
+            <form class="comment-form" onsubmit="handleCreateComment(event, '${escapeAttr(pid)}')">
+              <input type="text" id="comment-input-${escapeAttr(pid)}" maxlength="400" placeholder="Escreva um comentário..." required>
+              <button type="submit" class="cta-btn comment-send-btn">Enviar</button>
+            </form>
+          </div>
+        ` : ""}
       </article>
     `;
   }).join("");
@@ -647,7 +911,7 @@ async function logout() {
   localStorage.removeItem(STORAGE_USER_CACHE_KEY);
   clearBootClasses();
   activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
-  communityProfiles = []; feedPosts = []; selectedStoryProfileId = null;
+  communityProfiles = []; feedPosts = []; postReactions = {}; postComments = {}; selectedStoryProfileId = null;
   ["nav-actions", "bottom-nav", "social-feed-section", "profile-section", "achievements-section", "settings-section"].forEach((id) => document.getElementById(id)?.classList.add("hidden"));
   document.getElementById("auth-section")?.classList.remove("hidden");
   toggleAuth("login");
