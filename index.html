@@ -30,7 +30,7 @@
     })();
   </script>
 
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=13">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -108,7 +108,7 @@
       </button>
     </section>
 
-    <!-- ABA FEED (COM BARRA DE PERFIS ESTILO STORY ACIMA) -->
+    <!-- ABA FEED (COM BARRA DE PERFIS ESTILO STORY + PUBLICAÇÕES) -->
     <section id="social-feed-section" class="card hidden" aria-label="Feed da comunidade">
       <div class="stories-section">
         <div class="stories-header">
@@ -120,11 +120,48 @@
 
       <div id="selected-story-card" class="selected-story-card hidden"></div>
 
-      <div class="unavailable-box">
-        <span class="unavailable-badge">Em breve</span>
-        <h3>Feed indisponível no momento</h3>
-        <p>Estamos preparando o feed social para você acompanhar os jogos, notas e platinas de outros jogadores.</p>
-      </div>
+      <div id="post-feedback" class="auth-feedback hidden" role="alert"></div>
+
+      <form id="post-composer" class="post-composer" onsubmit="createPost(event)">
+        <div class="post-composer-top">
+          <span class="post-composer-title">Criar publicação</span>
+          <button type="button" class="nav-btn" onclick="toggleEmotePicker()">😄 Emotes</button>
+        </div>
+
+        <textarea
+          id="post-text"
+          rows="3"
+          maxlength="1000"
+          placeholder="Compartilhe uma platina, clip, print ou opinião..."
+        ></textarea>
+
+        <div id="emote-picker" class="emote-picker hidden" aria-label="Seletor de emotes"></div>
+
+        <div class="post-media-toolbar">
+          <label class="media-upload-btn">
+            🖼️ Foto / GIF
+            <input type="file" id="post-image-file" accept="image/*,.gif" class="sr-only" onchange="handlePostFileChange('image')">
+          </label>
+          <label class="media-upload-btn">
+            🎬 Vídeo
+            <input type="file" id="post-video-file" accept="video/mp4,video/webm,video/quicktime" class="sr-only" onchange="handlePostFileChange('video')">
+          </label>
+          <input
+            type="url"
+            id="post-media-url"
+            class="post-url-input"
+            placeholder="Ou cole URL de imagem, GIF ou vídeo..."
+            oninput="handlePostUrlChange()"
+          >
+          <button type="button" id="btn-clear-media" class="nav-btn logout-btn hidden" onclick="clearPostMedia()">Limpar mídia</button>
+        </div>
+
+        <div id="post-media-preview" class="post-media-preview hidden"></div>
+
+        <button type="submit" id="btn-publish-post" class="cta-btn">Publicar no Feed</button>
+      </form>
+
+      <div id="posts-feed-list" class="posts-feed-list"></div>
     </section>
 
     <!-- ABA PERFIL -->
@@ -261,6 +298,6 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=8"></script>
+  <script src="script.js?v=13"></script>
 </body>
 </html>
