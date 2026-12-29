@@ -218,14 +218,14 @@ async function loadFeedPosts() {
   if (activeSessionState.mode === "supabase" && sb) {
     const { data, error } = await sb
       .from("posts")
-      .select("id, user_id, author_nick, author_badge, content, media_url, media_type, created_at")
+      .select("id, author_id, author_nick, author_badge, content, media_url, media_type, created_at")
       .order("created_at", { ascending: false })
       .limit(50);
 
     if (!error && Array.isArray(data)) {
       feedPosts = data.map((p) => ({
         id: String(p.id),
-        userId: String(p.user_id || ""),
+        userId: String(p.author_id || ""),
         authorNick: p.author_nick || "Jogador",
         authorBadge: p.author_badge || AVATAR_PRESETS[0].key,
         content: p.content || "",
@@ -279,20 +279,20 @@ async function handleCreatePost(event) {
       const { data, error } = await sb
         .from("posts")
         .insert({
-          user_id: user.id,
+          author_id: user.id,
           author_nick: user.nick,
           author_badge: user.badge || AVATAR_PRESETS[0].key,
           content,
           media_url: mediaUrl,
           media_type: mediaType,
         })
-        .select("id, user_id, author_nick, author_badge, content, media_url, media_type, created_at")
+        .select("id, author_id, author_nick, author_badge, content, media_url, media_type, created_at")
         .single();
       if (error) throw error;
 
       const created = {
         id: String(data.id),
-        userId: String(data.user_id),
+        userId: String(data.author_id),
         authorNick: data.author_nick,
         authorBadge: data.author_badge,
         content: data.content || "",
