@@ -8,16 +8,12 @@ const STORAGE_ACTIVE_TAB_KEY = "trophycase_active_tab_v1";
 const STORAGE_USER_CACHE_KEY = "trophycase_user_cache_v1";
 
 const COMPLETED_STATUSES = new Set(["PLATINUM", "STORY", "HUNDRED"]);
-const INTEREST_STATUSES = new Set(["INT_BEAT", "INT_PLATINUM", "INT_PLAY"]);
 
 const STATUS_LABELS = {
   PLATINUM: "🏆 Platina",
   STORY: "✅ Zerado (História)",
   FUN: "⭐ Apenas Favorito",
   HUNDRED: "💯 100% Conquistas",
-  INT_BEAT: "🎯 Interesse em zerar",
-  INT_PLATINUM: "🏅 Interesse em platinar",
-  INT_PLAY: "🎮 Interesse em jogar",
 };
 
 function makeCharFallback(initials, bg1, bg2) {
@@ -250,26 +246,6 @@ function readUserCache() {
 
 function isCompletedGame(g) {
   return COMPLETED_STATUSES.has(g?.status);
-}
-
-function isInterestGame(g) {
-  return INTEREST_STATUSES.has(g?.status);
-}
-
-function updateRatingFieldState() {
-  const status = document.getElementById("game-status")?.value;
-  const ratingInput = document.getElementById("game-rating");
-  if (!ratingInput) return;
-
-  const isInterest = INTEREST_STATUSES.has(status);
-  ratingInput.required = !isInterest;
-  ratingInput.disabled = isInterest;
-  if (isInterest) {
-    ratingInput.value = "";
-    ratingInput.placeholder = "Sem nota (interesse)";
-  } else {
-    ratingInput.placeholder = "Nota (1-10)";
-  }
 }
 
 function resolveGameEntry(gameKey, title = "", cover = "") {
@@ -547,7 +523,6 @@ async function selectStoryProfile(id) {
 
   const completed = friendGames.filter(isCompletedGame);
   const favorites = friendGames.filter((g) => g.favorite || g.status === "FUN");
-  const interests = friendGames.filter(isInterestGame);
   const avg = completed.length
     ? (completed.reduce((acc, g) => acc + Number(g.rating || 0), 0) / completed.length).toFixed(1)
     : "0";
@@ -580,20 +555,6 @@ async function selectStoryProfile(id) {
           </div>`;
       }).join("")
     : `<span style="font-size:12px;color:var(--muted);">Nenhum jogo zerado ainda.</span>`;
-
-  const intHtml = interests.length
-    ? interests.map((g) => {
-        const game = resolveGameEntry(g.gameKey, g.title, g.cover);
-        return `
-          <div class="cover-tile">
-            ${buildImgTag(game, "", `Capa de ${g.title}`)}
-            <div class="cover-tile-body">
-              <strong>${escapeHtml(g.title)}</strong>
-              <span>${escapeHtml(STATUS_LABELS[g.status] || g.status)}</span>
-            </div>
-          </div>`;
-      }).join("")
-    : `<span style="font-size:12px;color:var(--muted);">Nenhum interesse ainda.</span>`;
 
   cardEl.classList.remove("hidden");
   cardEl.innerHTML = `
@@ -637,11 +598,6 @@ async function selectStoryProfile(id) {
       <div>
         <strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">✅ Zerados</strong>
         <div class="covers-grid">${compHtml}</div>
-      </div>
-
-      <div>
-        <strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">🎯 Interesses</strong>
-        <div class="covers-grid">${intHtml}</div>
       </div>
     </div>
   `;
@@ -744,7 +700,6 @@ function switchProfileSubtab(subtab) {
   const tabs = [
     { key: "favorites", btn: "subtab-favorites", panel: "favorites-panel" },
     { key: "completed", btn: "subtab-completed", panel: "completed-panel" },
-    { key: "interests", btn: "subtab-interests", panel: "interests-panel" },
   ];
 
   tabs.forEach(({ key, btn, panel }) => {
@@ -1063,34 +1018,27 @@ async function addGame(event) {
     }
 
     const status = document.getElementById("game-status").value;
-    const isInterest = INTEREST_STATUSES.has(status);
-    let rating = null;
-
-    if (!isInterest) {
-      const rawRating = parseFloat(document.getElementById("game-rating").value);
-      if (Number.isNaN(rawRating)) {
-        setFeedFeedback("Informe uma nota entre 1 e 10.", "warn");
-        return;
-      }
-      rating = Math.min(10, Math.max(1, rawRating));
+    const rawRating = parseFloat(document.getElementById("game-rating").value);
+    if (Number.isNaN(rawRating)) {
+      setFeedFeedback("Informe uma nota entre 1 e 10.", "warn");
+      return;
     }
+    const rating = Math.min(10, Math.max(1, rawRating));
 
     const favoriteChecked = Boolean(document.getElementById("game-favorite").checked);
     const favorite = status === "FUN" ? true : favoriteChecked;
 
     const sb = getActiveSupabase();
     if (activeSessionState.mode === "supabase" && sb) {
-      const payload = {
+      const { error } = await sb.from("user_games").insert({
         user_id: activeSessionState.user.id,
         game_key: game.key,
         title: game.label,
         cover: game.cover,
         status,
+        rating,
         favorite,
-        ...(isInterest ? { rating: null } : { rating }),
-      };
-
-      const { error } = await sb.from("user_games").insert(payload);
+      });
 
       if (error) {
         console.error("Supabase insert error:", error);
@@ -1103,11 +1051,9 @@ async function addGame(event) {
           rating,
           favorite,
         });
-        setFeedFeedback(`Supabase recusou (${error.message}). Jogo salvo no modo local.`, "warn");
       } else {
         const { data: authData } = await sb.auth.getUser();
         if (authData.user) await syncSupabaseState(authData.user);
-        setFeedFeedback("Jogo adicionado com sucesso!", "warn");
       }
     } else {
       saveGameLocally({
@@ -1119,12 +1065,10 @@ async function addGame(event) {
         rating,
         favorite,
       });
-      setFeedFeedback("Jogo adicionado no modo local.", "warn");
     }
 
     document.getElementById("game-rating").value = "";
     document.getElementById("game-favorite").checked = false;
-    updateRatingFieldState();
     renderProfileAndFeed();
   } finally {
     isSubmittingGame = false;
@@ -1197,12 +1141,9 @@ function renderCoverTiles(containerId, list, emptyMsg, mode = "full") {
   }
   el.innerHTML = list.map((g) => {
     const game = resolveGameEntry(g.gameKey, g.title, g.cover);
-    let metaHtml = "";
-    if (mode === "full") {
-      metaHtml = `<span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating ?? "-"}/10</span>`;
-    } else if (mode === "status") {
-      metaHtml = `<span>${escapeHtml(STATUS_LABELS[g.status] || g.status)}</span>`;
-    }
+    const metaHtml = mode === "full"
+      ? `<span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating ?? "-"}/10</span>`
+      : "";
     return `
       <div class="cover-tile">
         ${buildImgTag(game, "", `Capa de ${g.title}`)}
@@ -1234,7 +1175,6 @@ function renderProfileAndFeed() {
   const games = activeSessionState.games || [];
   const completedGames = games.filter(isCompletedGame);
   const favoriteGames = games.filter((g) => g.favorite || g.status === "FUN");
-  const interestGames = games.filter(isInterestGame);
 
   const totalCompleted = completedGames.length;
   const avg = totalCompleted
@@ -1255,13 +1195,6 @@ function renderProfileAndFeed() {
       : completedGames.filter((g) => g.status === statusFilter);
   renderCoverTiles("completed-grid", filteredCompleted, "Nenhum jogo zerado nesse status ainda.", "full");
 
-  const interestFilter = document.getElementById("profile-interest-filter")?.value || "ALL";
-  const filteredInterests =
-    interestFilter === "ALL"
-      ? interestGames
-      : interestGames.filter((g) => g.status === interestFilter);
-  renderCoverTiles("interests-grid", filteredInterests, "Nenhum jogo adicionado na lista de interesses ainda.", "status");
-
   const feedList = document.getElementById("feed-list");
   if (!games.length) {
     feedList.innerHTML = `<div class="feed-item"><span>Nenhum jogo registrado ainda. Selecione um acima.</span></div>`;
@@ -1271,12 +1204,9 @@ function renderProfileAndFeed() {
   feedList.innerHTML = games.map((g) => {
     const game = resolveGameEntry(g.gameKey, g.title, g.cover);
     const safeId = escapeAttr(String(g.id));
-    let statusText = `${STATUS_LABELS[g.status] || g.status} • Nota ${g.rating ?? "-"}/10`;
-    if (g.status === "FUN") {
-      statusText = "⭐ Apenas Favorito";
-    } else if (isInterestGame(g)) {
-      statusText = STATUS_LABELS[g.status] || g.status;
-    }
+    const statusText = g.status === "FUN"
+      ? "⭐ Apenas Favorito"
+      : `${STATUS_LABELS[g.status] || g.status} • Nota ${g.rating ?? "-"}/10`;
     return `
       <article class="feed-item">
         <div class="feed-item-main">
@@ -1313,7 +1243,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderAvatarPicker("edit");
   setupManualGameFilter();
   loadManualCatalogJson();
-  updateRatingFieldState();
 
   const savedTab = localStorage.getItem(STORAGE_ACTIVE_TAB_KEY) || "profile";
   const cached = readUserCache();
