@@ -18,7 +18,7 @@
           savedTab = "profile";
         }
         var root = document.documentElement;
-        if (cached && cached.user || localSession || hasSbToken) {
+        if ((cached && cached.user) || localSession || hasSbToken) {
           root.classList.add("tc-boot-auth");
           root.classList.add("tc-boot-" + savedTab);
         } else {
@@ -30,7 +30,7 @@
     })();
   </script>
 
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=20">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -40,12 +40,7 @@
   <main class="container">
     <header class="app-header">
       <div class="logo-box">
-        <img
-          src="logo.png"
-          alt="Logo TrophyCase"
-          class="logo-icon"
-          onerror="this.style.display='none'"
-        >
+        <img src="logo.png" alt="Logo TrophyCase" class="logo-icon" onerror="this.style.display='none'">
         <span class="logo-text">TrophyCase</span>
       </div>
 
@@ -108,7 +103,6 @@
       </button>
     </section>
 
-    <!-- ABA FEED (COM BARRA DE PERFIS ESTILO STORY + PUBLICAÇÕES) -->
     <section id="social-feed-section" class="card hidden" aria-label="Feed da comunidade">
       <div class="stories-section">
         <div class="stories-header">
@@ -120,51 +114,33 @@
 
       <div id="selected-story-card" class="selected-story-card hidden"></div>
 
-      <div id="post-feedback" class="auth-feedback hidden" role="alert"></div>
-
-      <form id="post-composer" class="post-composer" onsubmit="createPost(event)">
-        <div class="post-composer-top">
-          <span class="post-composer-title">Criar publicação</span>
-          <button type="button" class="nav-btn" onclick="toggleEmotePicker()">😄 Emotes</button>
+      <form id="post-composer" class="post-composer" onsubmit="handleCreatePost(event)">
+        <div class="post-composer-head">
+          <strong>Nova postagem no Feed</strong>
+          <span id="post-media-badge" class="post-media-badge hidden"></span>
         </div>
 
-        <textarea
-          id="post-text"
-          rows="3"
-          maxlength="1000"
-          placeholder="Compartilhe uma platina, clip, print ou opinião..."
-        ></textarea>
+        <div id="post-feedback" class="auth-feedback hidden" role="alert"></div>
 
-        <div id="emote-picker" class="emote-picker hidden" aria-label="Seletor de emotes"></div>
+        <textarea id="post-content" rows="3" maxlength="600" placeholder="Compartilhe uma platina, clip, print ou opinião..."></textarea>
 
-        <div class="post-media-toolbar">
-          <label class="media-upload-btn">
-            🖼️ Foto / GIF
-            <input type="file" id="post-image-file" accept="image/*,.gif" class="sr-only" onchange="handlePostFileChange('image')">
+        <div class="emoji-bar" id="emoji-bar" aria-label="Inserir emoji"></div>
+
+        <div class="post-composer-actions">
+          <label class="file-upload-btn" for="post-media-file">
+            📷 Foto / GIF / Vídeo
+            <input type="file" id="post-media-file" accept="image/*,image/gif,video/mp4,video/webm,video/quicktime" hidden>
           </label>
-          <label class="media-upload-btn">
-            🎬 Vídeo
-            <input type="file" id="post-video-file" accept="video/mp4,video/webm,video/quicktime" class="sr-only" onchange="handlePostFileChange('video')">
-          </label>
-          <input
-            type="url"
-            id="post-media-url"
-            class="post-url-input"
-            placeholder="Ou cole URL de imagem, GIF ou vídeo..."
-            oninput="handlePostUrlChange()"
-          >
-          <button type="button" id="btn-clear-media" class="nav-btn logout-btn hidden" onclick="clearPostMedia()">Limpar mídia</button>
+          <button type="button" class="nav-btn" id="btn-clear-media" onclick="clearPostMedia()">Limpar mídia</button>
+          <button type="submit" id="btn-publish-post" class="cta-btn post-submit-btn">Publicar</button>
         </div>
 
         <div id="post-media-preview" class="post-media-preview hidden"></div>
-
-        <button type="submit" id="btn-publish-post" class="cta-btn">Publicar no Feed</button>
       </form>
 
-      <div id="posts-feed-list" class="posts-feed-list"></div>
+      <div id="posts-feed-list" class="posts-feed-list" aria-live="polite"></div>
     </section>
 
-    <!-- ABA PERFIL -->
     <section id="profile-section" class="card hidden" aria-label="Perfil do jogador">
       <div class="profile-banner">
         <div class="avatar-circle" id="profile-avatar">
@@ -181,39 +157,23 @@
       </div>
 
       <div class="stats-row">
-        <div class="stat-card">
-          <span class="stat-val" id="stat-zerados">0</span>
-          <span class="stat-label">Zerados</span>
-        </div>
-        <div class="stat-card">
-          <span class="stat-val" id="stat-nota">0</span>
-          <span class="stat-label">Nota Média</span>
-        </div>
-        <div class="stat-card">
-          <span class="stat-val" id="stat-trofeus">0</span>
-          <span class="stat-label">Platinas</span>
-        </div>
+        <div class="stat-card"><span class="stat-val" id="stat-zerados">0</span><span class="stat-label">Zerados</span></div>
+        <div class="stat-card"><span class="stat-val" id="stat-nota">0</span><span class="stat-label">Nota Média</span></div>
+        <div class="stat-card"><span class="stat-val" id="stat-trofeus">0</span><span class="stat-label">Platinas</span></div>
       </div>
 
       <div class="profile-subtabs" role="tablist">
-        <button type="button" role="tab" aria-selected="true" class="subtab-btn active" id="subtab-favorites" onclick="switchProfileSubtab('favorites')">
-          ⭐ Jogos Favoritos
-        </button>
-        <button type="button" role="tab" aria-selected="false" class="subtab-btn" id="subtab-completed" onclick="switchProfileSubtab('completed')">
-          ✅ Jogos Zerados
-        </button>
+        <button type="button" role="tab" aria-selected="true" class="subtab-btn active" id="subtab-favorites" onclick="switchProfileSubtab('favorites')">⭐ Jogos Favoritos</button>
+        <button type="button" role="tab" aria-selected="false" class="subtab-btn" id="subtab-completed" onclick="switchProfileSubtab('completed')">✅ Jogos Zerados</button>
       </div>
 
-      <div id="favorites-panel" class="subtab-panel">
-        <div id="favorites-grid" class="covers-grid"></div>
-      </div>
-
+      <div id="favorites-panel" class="subtab-panel"><div id="favorites-grid" class="covers-grid"></div></div>
       <div id="completed-panel" class="subtab-panel hidden">
         <div class="filter-bar">
           <select id="profile-status-filter" onchange="renderProfileAndFeed()" aria-label="Filtrar por conclusão">
             <option value="ALL">Todos os zerados</option>
             <option value="PLATINUM">🏆 Platina</option>
-            <option value="STORY">✅ Zerado </option>
+            <option value="STORY">✅ Zerado (História)</option>
             <option value="HUNDRED">💯 100% Conquistas</option>
           </select>
         </div>
@@ -221,7 +181,6 @@
       </div>
     </section>
 
-    <!-- ABA CONQUISTAS (REGISTRAR E GERENCIAR JOGOS) -->
     <section id="achievements-section" class="card hidden" aria-label="Conquistas e registro de jogos">
       <h3>Conquistas — Registrar Jogo</h3>
       <div id="feed-feedback" class="auth-feedback hidden" role="alert"></div>
@@ -229,14 +188,7 @@
       <form onsubmit="addGame(event)" class="game-form">
         <div class="game-picker">
           <label for="game-filter" class="sr-only">Filtrar catálogo manual</label>
-          <input
-            type="search"
-            id="game-filter"
-            placeholder="Filtrar lista manual (ex: Resident Evil, Uncharted, GTA)..."
-            aria-label="Filtrar lista manual de jogos"
-            autocomplete="off"
-          >
-
+          <input type="search" id="game-filter" placeholder="Filtrar lista manual (ex: Resident Evil, Uncharted, GTA)..." autocomplete="off">
           <label for="game-select" class="sr-only">Escolher jogo da Steam</label>
           <select id="game-select" aria-label="Escolher jogo da Steam" required></select>
         </div>
@@ -244,17 +196,12 @@
         <div class="select-group-3">
           <select id="game-status" aria-label="Tipo de conclusão">
             <option value="PLATINUM">🏆 Platina</option>
-            <option value="STORY">✅ Zerado (História)</option>
+            <option value="STORY">✅ Zerado</option>
             <option value="FUN">⭐ Apenas Favorito</option>
           </select>
-
           <label for="game-rating" class="sr-only">Nota de 1 a 10</label>
           <input type="number" id="game-rating" min="1" max="10" step="0.1" placeholder="Nota (1-10)" required>
-
-          <label class="fav-toggle">
-            <input type="checkbox" id="game-favorite">
-            <span>⭐ Favorito</span>
-          </label>
+          <label class="fav-toggle"><input type="checkbox" id="game-favorite"><span>⭐ Favorito</span></label>
         </div>
 
         <button type="submit" class="cta-btn">Adicionar ao Perfil e Conquistas</button>
@@ -263,7 +210,6 @@
       <div class="feed-list" id="feed-list"></div>
     </section>
 
-    <!-- ABA CONFIGURAR PERFIL -->
     <section id="settings-section" class="card hidden" aria-label="Configurar perfil">
       <h3>Configurar Perfil</h3>
       <div id="settings-feedback" class="auth-feedback hidden" role="alert"></div>
@@ -285,18 +231,13 @@
       </form>
     </section>
 
-    <!-- NAVEGAÇÃO INFERIOR: CONQUISTAS E CONFIGURAR PERFIL -->
     <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Ações inferiores">
-      <button type="button" onclick="switchTab('achievements')" class="bottom-nav-btn" id="bottom-btn-achievements">
-        🏆 Conquistas
-      </button>
-      <button type="button" onclick="switchTab('settings')" class="bottom-nav-btn" id="bottom-btn-settings">
-        ⚙️ Configurar Perfil
-      </button>
+      <button type="button" onclick="switchTab('achievements')" class="bottom-nav-btn" id="bottom-btn-achievements">🏆 Conquistas</button>
+      <button type="button" onclick="switchTab('settings')" class="bottom-nav-btn" id="bottom-btn-settings">⚙️ Configurar Perfil</button>
     </nav>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=13"></script>
+  <script src="script.js?v=20"></script>
 </body>
 </html>
