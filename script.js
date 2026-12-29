@@ -5,6 +5,7 @@ const STORAGE_USERS_KEY = "trophycase_users_v2";
 const STORAGE_SESSION_KEY = "trophycase_session_v2";
 const STORAGE_FORCE_LOCAL_KEY = "trophycase_force_local_v1";
 const STORAGE_ACTIVE_TAB_KEY = "trophycase_active_tab_v1";
+const STORAGE_USER_CACHE_KEY = "trophycase_user_cache_v1";
 
 const COMPLETED_STATUSES = new Set(["PLATINUM", "STORY", "HUNDRED"]);
 const INTEREST_STATUSES = new Set(["INT_BEAT", "INT_PLATINUM", "INT_PLAY"]);
@@ -232,6 +233,20 @@ let communityProfiles = [];
 let selectedStoryProfileId = null;
 let pendingDraftRegister = null;
 let isSubmittingGame = false;
+let isSyncingAuth = false;
+
+function writeUserCache(mode, user) {
+  if (!user) return;
+  localStorage.setItem(STORAGE_USER_CACHE_KEY, JSON.stringify({ mode, user }));
+}
+
+function readUserCache() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_USER_CACHE_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
 
 function isCompletedGame(g) {
   return COMPLETED_STATUSES.has(g?.status);
@@ -521,7 +536,7 @@ async function selectStoryProfile(id) {
         title: g.title,
         cover: g.cover,
         status: g.status,
-        rating: Number(g.rating),
+        rating: g.rating == null ? null : Number(g.rating),
         favorite: Boolean(g.favorite),
       }));
     }
@@ -560,7 +575,7 @@ async function selectStoryProfile(id) {
             ${buildImgTag(game, "", `Capa de ${g.title}`)}
             <div class="cover-tile-body">
               <strong>${escapeHtml(g.title)}</strong>
-              <span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span>
+              <span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating ?? "-"}/10</span>
             </div>
           </div>`;
       }).join("")
@@ -698,7 +713,8 @@ function switchTab(tab) {
   setFeedFeedback("");
   setSettingsFeedback("");
 
-  localStorage.setItem(STORAGE_ACTIVE_TAB_KEY, tab);
+  const validTab = ["social", "profile", "achievements", "settings"].includes(tab) ? tab : "profile";
+  localStorage.setItem(STORAGE_ACTIVE_TAB_KEY, validTab);
 
   const sections = {
     social: "social-feed-section",
@@ -708,18 +724,18 @@ function switchTab(tab) {
   };
 
   Object.entries(sections).forEach(([key, id]) => {
-    document.getElementById(id)?.classList.toggle("hidden", key !== tab);
+    document.getElementById(id)?.classList.toggle("hidden", key !== validTab);
   });
 
-  document.getElementById("nav-btn-social")?.classList.toggle("active", tab === "social");
-  document.getElementById("nav-btn-profile")?.classList.toggle("active", tab === "profile");
-  document.getElementById("bottom-btn-achievements")?.classList.toggle("active", tab === "achievements");
-  document.getElementById("bottom-btn-settings")?.classList.toggle("active", tab === "settings");
+  document.getElementById("nav-btn-social")?.classList.toggle("active", validTab === "social");
+  document.getElementById("nav-btn-profile")?.classList.toggle("active", validTab === "profile");
+  document.getElementById("bottom-btn-achievements")?.classList.toggle("active", validTab === "achievements");
+  document.getElementById("bottom-btn-settings")?.classList.toggle("active", validTab === "settings");
 
-  if (tab === "settings") {
+  if (validTab === "settings") {
     syncSettingsForm();
   }
-  if (tab === "social") {
+  if (validTab === "social") {
     loadCommunityProfiles();
   }
 }
@@ -759,7 +775,7 @@ async function continueInLocalMode() {
   setSessionEmail(draft.email);
   await syncLocalState();
   renderAuthenticatedUI();
-  switchTab("profile");
+  switchTab(localStorage.getItem(STORAGE_ACTIVE_TAB_KEY) || "profile");
 }
 
 async function handleGoogleLogin() {
@@ -809,6 +825,7 @@ async function handleRegister(event) {
     localStorage.removeItem(STORAGE_FORCE_LOCAL_KEY);
     const sb = getActiveSupabase();
     if (sb) {
+      isSyncingAuth = true;
       const { data, error } = await sb.auth.signUp({
         email, password: pass, options: { data: { nick, platform: preset.label, badge: preset.key } },
       });
@@ -836,6 +853,7 @@ async function handleRegister(event) {
     }
     await continueInLocalMode();
   } finally {
+    isSyncingAuth = false;
     if (submitBtn) submitBtn.disabled = false;
   }
 }
@@ -852,6 +870,7 @@ async function handleLogin(event) {
     localStorage.removeItem(STORAGE_FORCE_LOCAL_KEY);
     const sb = getActiveSupabase();
     if (sb) {
+      isSyncingAuth = true;
       const { data, error } = await sb.auth.signInWithPassword({ email: identifier, password: pass });
       if (error) {
         setAuthFeedback(formatAuthError(error), "error", isRateLimitError(error));
@@ -869,6 +888,7 @@ async function handleLogin(event) {
     renderAuthenticatedUI();
     switchTab("profile");
   } finally {
+    isSyncingAuth = false;
     if (submitBtn) submitBtn.disabled = false;
   }
 }
@@ -922,6 +942,7 @@ async function saveProfileSettings(event) {
       avatarUrl: "",
     };
 
+    writeUserCache(activeSessionState.mode, activeSessionState.user);
     renderProfileAndFeed();
     loadCommunityProfiles();
     setSettingsFeedback("Perfil atualizado com sucesso!", "warn");
@@ -935,6 +956,7 @@ async function logout() {
   if (sb) await sb.auth.signOut();
   setSessionEmail(null);
   localStorage.removeItem(STORAGE_ACTIVE_TAB_KEY);
+  localStorage.removeItem(STORAGE_USER_CACHE_KEY);
   activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
   communityProfiles = [];
   selectedStoryProfileId = null;
@@ -972,25 +994,28 @@ async function syncSupabaseState(authUser) {
     setFeedFeedback(`Aviso ao carregar jogos do Supabase: ${error.message}`, "warn");
   }
 
+  const userObj = { id: authUser.id, email: authUser.email, nick, platform, badge, avatarUrl };
   activeSessionState = {
     mode: "supabase",
-    user: { id: authUser.id, email: authUser.email, nick, platform, badge, avatarUrl },
+    user: userObj,
     games: (games || []).map((g) => ({
       id: g.id,
       gameKey: g.game_key,
       title: g.title,
       cover: g.cover,
       status: g.status,
-      rating: Number(g.rating),
+      rating: g.rating == null ? null : Number(g.rating),
       favorite: Boolean(g.favorite),
     })),
   };
+  writeUserCache("supabase", userObj);
 }
 
 async function syncLocalState() {
   const email = getSessionEmail();
   const user = email ? getUsers().find((u) => u.email === email) || null : null;
   activeSessionState = { mode: "local", user, games: user ? [...(user.games || [])] : [] };
+  if (user) writeUserCache("local", user);
 }
 
 function saveGameLocally(entry) {
@@ -1039,7 +1064,7 @@ async function addGame(event) {
 
     const status = document.getElementById("game-status").value;
     const isInterest = INTEREST_STATUSES.has(status);
-    let rating = 0;
+    let rating = null;
 
     if (!isInterest) {
       const rawRating = parseFloat(document.getElementById("game-rating").value);
@@ -1171,7 +1196,7 @@ function renderCoverTiles(containerId, list, emptyMsg, mode = "full") {
     const game = resolveGameEntry(g.gameKey, g.title, g.cover);
     let metaHtml = "";
     if (mode === "full") {
-      metaHtml = `<span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span>`;
+      metaHtml = `<span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating ?? "-"}/10</span>`;
     } else if (mode === "status") {
       metaHtml = `<span>${escapeHtml(STATUS_LABELS[g.status] || g.status)}</span>`;
     }
@@ -1189,7 +1214,10 @@ function renderCoverTiles(containerId, list, emptyMsg, mode = "full") {
 
 function renderProfileAndFeed() {
   const user = activeSessionState.user;
-  if (!user) return logout();
+  if (!user) {
+    if (!isSyncingAuth) logout();
+    return;
+  }
 
   const preset = AVATAR_MAP[user.badge] || AVATAR_PRESETS[0];
   const avatarBox = document.getElementById("profile-avatar");
@@ -1240,7 +1268,7 @@ function renderProfileAndFeed() {
   feedList.innerHTML = games.map((g) => {
     const game = resolveGameEntry(g.gameKey, g.title, g.cover);
     const safeId = escapeAttr(String(g.id));
-    let statusText = `${STATUS_LABELS[g.status] || g.status} • Nota ${g.rating}/10`;
+    let statusText = `${STATUS_LABELS[g.status] || g.status} • Nota ${g.rating ?? "-"}/10`;
     if (g.status === "FUN") {
       statusText = "⭐ Apenas Favorito";
     } else if (isInterestGame(g)) {
@@ -1265,7 +1293,10 @@ function renderProfileAndFeed() {
 }
 
 function renderAuthenticatedUI() {
-  if (!activeSessionState.user) return logout();
+  if (!activeSessionState.user) {
+    if (!isSyncingAuth) logout();
+    return;
+  }
   document.getElementById("auth-section")?.classList.add("hidden");
   document.getElementById("nav-actions")?.classList.remove("hidden");
   document.getElementById("bottom-nav")?.classList.remove("hidden");
@@ -1282,20 +1313,42 @@ document.addEventListener("DOMContentLoaded", async () => {
   updateRatingFieldState();
 
   const savedTab = localStorage.getItem(STORAGE_ACTIVE_TAB_KEY) || "profile";
-  const sb = getActiveSupabase();
+  const cached = readUserCache();
+  if (cached?.user && !activeSessionState.user) {
+    activeSessionState = { mode: cached.mode || "supabase", user: cached.user, games: [] };
+    renderAuthenticatedUI();
+    switchTab(savedTab);
+  }
 
+  const sb = getActiveSupabase();
   if (sb) {
-    sb.auth.onAuthStateChange(async (_event, session) => {
+    sb.auth.onAuthStateChange(async (event, session) => {
       if (session?.user) {
-        await syncSupabaseState(session.user);
-        renderAuthenticatedUI();
+        isSyncingAuth = true;
+        try {
+          await syncSupabaseState(session.user);
+          renderAuthenticatedUI();
+          switchTab(localStorage.getItem(STORAGE_ACTIVE_TAB_KEY) || "profile");
+        } finally {
+          isSyncingAuth = false;
+        }
+      } else if (event === "SIGNED_OUT" && !isLocalForced()) {
+        logout();
       }
     });
-    const { data } = await sb.auth.getSession();
-    if (data.session?.user) {
-      await syncSupabaseState(data.session.user);
-      renderAuthenticatedUI();
-      switchTab(savedTab);
+
+    isSyncingAuth = true;
+    try {
+      const { data } = await sb.auth.getSession();
+      if (data.session?.user) {
+        await syncSupabaseState(data.session.user);
+        renderAuthenticatedUI();
+        switchTab(localStorage.getItem(STORAGE_ACTIVE_TAB_KEY) || "profile");
+      } else if (!cached?.user) {
+        logout();
+      }
+    } finally {
+      isSyncingAuth = false;
     }
     return;
   }
@@ -1305,17 +1358,4 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderAuthenticatedUI();
     switchTab(savedTab);
   }
-}); 
-
-
-const ratingToSave = isInterest ? null : rating;
-
-const { error } = await sb.from("user_games").insert({
-  user_id: activeSessionState.user.id,
-  game_key: game.key,
-  title: game.label,
-  cover: game.cover,
-  status,
-  rating: ratingToSave,
-  favorite,
 });
