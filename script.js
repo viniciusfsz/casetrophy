@@ -1113,3 +1113,131 @@ document.addEventListener("DOMContentLoaded", async () => {
     switchTab("profile");
   }
 });
+
+
+async function selectStoryProfile(id) {
+  if (selectedStoryProfileId === id) {
+    selectedStoryProfileId = null;
+    renderStoriesBar();
+    return;
+  }
+
+  selectedStoryProfileId = id;
+  renderStoriesBar();
+
+  const cardEl = document.getElementById("selected-story-card");
+  const selected = communityProfiles.find((p) => p.id === id);
+  if (!cardEl || !selected) return;
+
+  // Carrega os jogos do amigo (Supabase ou local)
+  let friendGames = [];
+  const sb = getActiveSupabase();
+
+  if (selected.isMe) {
+    friendGames = activeSessionState.games || [];
+  } else if (activeSessionState.mode === "supabase" && sb) {
+    cardEl.innerHTML = `<span style="color:var(--muted);font-size:13px;">Carregando perfil de ${escapeHtml(selected.nick)}...</span>`;
+    const { data, error } = await sb
+      .from("user_games")
+      .select("id, game_key, title, cover, status, rating, favorite")
+      .eq("user_id", selected.id)
+      .order("created_at", { ascending: false });
+
+    if (!error && Array.isArray(data)) {
+      friendGames = data.map((g) => ({
+        id: g.id,
+        gameKey: g.game_key,
+        title: g.title,
+        cover: g.cover,
+        status: g.status,
+        rating: Number(g.rating),
+        favorite: Boolean(g.favorite),
+      }));
+    }
+  } else {
+    const localUser = getUsers().find((u) => String(u.email) === String(selected.id));
+    friendGames = localUser?.games || [];
+  }
+
+  // Estatísticas do amigo
+  const completed = friendGames.filter(isCompletedGame);
+  const favorites = friendGames.filter((g) => g.favorite || g.status === "FUN");
+  const avg = completed.length
+    ? (completed.reduce((acc, g) => acc + Number(g.rating || 0), 0) / completed.length).toFixed(1)
+    : "0";
+  const platinas = completed.filter((g) => g.status === "PLATINUM" || g.status === "HUNDRED").length;
+
+  const preset = AVATAR_MAP[selected.badge] || AVATAR_PRESETS[0];
+  const src = selected.avatarUrl || preset.src;
+
+  const favHtml = favorites.length
+    ? favorites.map((g) => {
+        const game = resolveGameEntry(g.gameKey, g.title, g.cover);
+        return `
+          <div class="cover-tile">
+            ${buildImgTag(game, "", `Capa de ${g.title}`)}
+            <div class="cover-tile-body"><strong>${escapeHtml(g.title)}</strong></div>
+          </div>`;
+      }).join("")
+    : `<span style="font-size:12px;color:var(--muted);">Nenhum favorito ainda.</span>`;
+
+  const compHtml = completed.length
+    ? completed.map((g) => {
+        const game = resolveGameEntry(g.gameKey, g.title, g.cover);
+        return `
+          <div class="cover-tile">
+            ${buildImgTag(game, "", `Capa de ${g.title}`)}
+            <div class="cover-tile-body">
+              <strong>${escapeHtml(g.title)}</strong>
+              <span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span>
+            </div>
+          </div>`;
+      }).join("")
+    : `<span style="font-size:12px;color:var(--muted);">Nenhum jogo zerado ainda.</span>`;
+
+  cardEl.classList.remove("hidden");
+  cardEl.innerHTML = `
+    <div style="width:100%;display:flex;flex-direction:column;gap:14px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div class="selected-story-info">
+          <img
+            src="${escapeAttr(src)}"
+            alt="${escapeAttr(selected.nick)}"
+            data-fb="${escapeAttr(preset.fallback)}"
+            onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}"
+          >
+          <div>
+            <strong>${escapeHtml(selected.nick)}${selected.isMe ? " (Você)" : ""}</strong>
+            <span>${escapeHtml(selected.platform || preset.label)}</span>
+          </div>
+        </div>
+        <button type="button" class="nav-btn" onclick="closeSelectedStory()">Fechar</button>
+      </div>
+
+      <div class="stats-row" style="margin-bottom:0;">
+        <div class="stat-card">
+          <span class="stat-val">${completed.length}</span>
+          <span class="stat-label">Zerados</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-val">${avg}</span>
+          <span class="stat-label">Nota Média</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-val">${platinas}</span>
+          <span class="stat-label">Platinas</span>
+        </div>
+      </div>
+
+      <div>
+        <strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">⭐ Favoritos</strong>
+        <div class="covers-grid">${favHtml}</div>
+      </div>
+
+      <div>
+        <strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">✅ Zerados</strong>
+        <div class="covers-grid">${compHtml}</div>
+      </div>
+    </div>
+  `;
+}
