@@ -11,6 +11,8 @@ const STORAGE_USER_CACHE_KEY = "trophycase_user_cache_v1";
 const STORAGE_POSTS_LOCAL_KEY = "trophycase_posts_v1";
 const STORAGE_REACTIONS_LOCAL_KEY = "trophycase_post_reactions_v1";
 const STORAGE_COMMENTS_LOCAL_KEY = "trophycase_post_comments_v1";
+const STORAGE_FRIENDS_LOCAL_KEY = "trophycase_friends_v1";
+const STORAGE_NOTIFS_LOCAL_KEY = "trophycase_notifications_v1";
 
 const EMOJI_PRESETS = ["🏆", "🔥", "🎮", "⭐", "💯", "👏", "😂", "💀", "🚀", "❤️"];
 
@@ -71,7 +73,6 @@ function buildSteamUrls(steamId) {
 }
 
 const RAW_GAME_CATALOG = [
-  // Clássicos & Ação / Aventura
   { key: "RDR2", label: "Red Dead Redemption 2", steamId: 1174180, local: "assets/rdr2.png" },
   { key: "RDR1", label: "Red Dead Redemption", steamId: 2668510, local: "assets/rdr1.png" },
   { key: "GTA5", label: "Grand Theft Auto V", steamId: 271590, local: "assets/gta5.png" },
@@ -104,8 +105,6 @@ const RAW_GAME_CATALOG = [
   { key: "MGS5", label: "Metal Gear Solid V: The Phantom Pain", steamId: 287700, local: "assets/mgs5.png" },
   { key: "MAFIA1", label: "Mafia: Definitive Edition", steamId: 1030840, local: "assets/mafia1.png" },
   { key: "MAFIA2", label: "Mafia II: Definitive Edition", steamId: 1030830, local: "assets/mafia2.png" },
-
-  // RPGs & Soulslike
   { key: "CP2077", label: "Cyberpunk 2077", steamId: 1091500, local: "assets/cp2077.png" },
   { key: "WITCHER3", label: "The Witcher 3: Wild Hunt", steamId: 292030, local: "assets/witcher3.png" },
   { key: "ELDENRING", label: "Elden Ring", steamId: 1245620, local: "assets/eldenring.png" },
@@ -122,8 +121,6 @@ const RAW_GAME_CATALOG = [
   { key: "HORIZONZD", label: "Horizon Zero Dawn Remastered", steamId: 2561580, local: "assets/horizonzd.png" },
   { key: "HORIZONFW", label: "Horizon Forbidden West", steamId: 2420110, local: "assets/horizonfw.png" },
   { key: "STARFIELD", label: "Starfield", steamId: 1716740, local: "assets/starfield.png" },
-
-  // Terror & Survival
   { key: "RE2", label: "Resident Evil 2", steamId: 883710, local: "assets/re2.png" },
   { key: "RE3", label: "Resident Evil 3", steamId: 952060, local: "assets/re3.png" },
   { key: "RE4", label: "Resident Evil 4", steamId: 2050650, local: "assets/re4.png" },
@@ -135,8 +132,6 @@ const RAW_GAME_CATALOG = [
   { key: "DYINGLIGHT", label: "Dying Light", steamId: 239140, local: "assets/dyinglight.png" },
   { key: "DYINGLIGHT2", label: "Dying Light 2 Stay Human", steamId: 534380, local: "assets/dyinglight2.png" },
   { key: "SUBNAUTICA", label: "Subnautica", steamId: 264710, local: "assets/subnautica.png" },
-
-  // FPS, Competitivos & Multiplayer
   { key: "CS2", label: "Counter-Strike 2", steamId: 730, local: "assets/cs2.png" },
   { key: "DOOME", label: "DOOM Eternal", steamId: 782330, local: "assets/doometernal.png" },
   { key: "METROEX", label: "Metro Exodus", steamId: 412020, local: "assets/metroexodus.png" },
@@ -148,8 +143,6 @@ const RAW_GAME_CATALOG = [
   { key: "PUBG", label: "PUBG: BATTLEGROUNDS", steamId: 578080, local: "assets/pubg.png" },
   { key: "RL", label: "Rocket League", steamId: 252950, local: "assets/rl.png" },
   { key: "ITTAKESTWO", label: "It Takes Two", steamId: 1426210, local: "assets/ittakestwo.png" },
-
-  // Indies & Outros
   { key: "HOLLOWKNIGHT", label: "Hollow Knight", steamId: 367520, local: "assets/hollowknight.png" },
   { key: "CUPHEAD", label: "Cuphead", steamId: 268910, local: "assets/cuphead.png" },
   { key: "CELESTE", label: "Celeste", steamId: 504230, local: "assets/celeste.png" },
@@ -183,28 +176,48 @@ const GAME_ALIASES = {
   RESIDENTEVIL3: "RE3",
   RESIDENTEVIL4: "RE4",
   RESIDENTEVIL7: "RE7",
+  BIOHAZARD7: "RE7",
+  RE7BIOHAZARD: "RE7",
   RESIDENTEVIL8: "RE8",
   RESIDENTEVILVILLAGE: "RE8",
+  VILLAGE: "RE8",
 };
 
-const hasSupabaseConfig = SUPABASE_URL.startsWith("https://") && SUPABASE_ANON_KEY.trim().length > 0 && Boolean(window.supabase?.createClient);
+const hasSupabaseConfig =
+  SUPABASE_URL.startsWith("https://") &&
+  SUPABASE_ANON_KEY.trim().length > 0 &&
+  Boolean(window.supabase?.createClient);
 const sbClient = hasSupabaseConfig
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storage: window.localStorage },
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        storage: window.localStorage,
+      },
     })
   : null;
 
-function isLocalForced() { return localStorage.getItem(STORAGE_FORCE_LOCAL_KEY) === "1"; }
-function getActiveSupabase() { return sbClient && !isLocalForced() ? sbClient : null; }
+function isLocalForced() {
+  return localStorage.getItem(STORAGE_FORCE_LOCAL_KEY) === "1";
+}
+function getActiveSupabase() {
+  return sbClient && !isLocalForced() ? sbClient : null;
+}
 
 let activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
 let communityProfiles = [];
+let friendIds = new Set();
+let communitySubtab = "suggested";
+let communitySearchText = "";
 let feedPosts = [];
 let postReactions = {};
 let postComments = {};
 let openCommentsPostIds = new Set();
 let openPickerPostId = null;
 let postsChannel = null;
+let notifications = [];
+let notificationsChannel = null;
 let selectedStoryProfileId = null;
 let pendingDraftRegister = null;
 let pendingPostMedia = { file: null, previewUrl: "", type: "" };
@@ -216,6 +229,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && activeSessionState.user) {
     loadCommunityProfiles();
     loadFeedPosts();
+    loadNotifications();
   }
 });
 
@@ -226,12 +240,29 @@ document.addEventListener("click", (e) => {
   }
 });
 
-function writeUserCache(mode, user) { if (user) localStorage.setItem(STORAGE_USER_CACHE_KEY, JSON.stringify({ mode, user })); }
-function readUserCache() { try { return JSON.parse(localStorage.getItem(STORAGE_USER_CACHE_KEY) || "null"); } catch { return null; } }
-function clearBootClasses() {
-  document.documentElement.classList.remove("tc-boot-auth", "tc-boot-guest", "tc-boot-social", "tc-boot-profile");
+function writeUserCache(mode, user) {
+  if (user) localStorage.setItem(STORAGE_USER_CACHE_KEY, JSON.stringify({ mode, user }));
 }
-function isCompletedGame(g) { return COMPLETED_STATUSES.has(g?.status); }
+function readUserCache() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_USER_CACHE_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
+function clearBootClasses() {
+  document.documentElement.classList.remove(
+    "tc-boot-auth",
+    "tc-boot-guest",
+    "tc-boot-social",
+    "tc-boot-community",
+    "tc-boot-notifications",
+    "tc-boot-profile"
+  );
+}
+function isCompletedGame(g) {
+  return COMPLETED_STATUSES.has(g?.status);
+}
 
 function resolveGameEntry(gameKey, title = "", cover = "") {
   const normKey = String(gameKey || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -241,7 +272,10 @@ function resolveGameEntry(gameKey, title = "", cover = "") {
   const normTitle = String(title || "").toLowerCase().trim();
   if (normTitle) {
     const byTitle = GAME_CATALOG.find(
-      (g) => g.label.toLowerCase() === normTitle || g.label.toLowerCase().includes(normTitle) || normTitle.includes(g.label.toLowerCase())
+      (g) =>
+        g.label.toLowerCase() === normTitle ||
+        g.label.toLowerCase().includes(normTitle) ||
+        normTitle.includes(g.label.toLowerCase())
     );
     if (byTitle) return byTitle;
   }
@@ -249,26 +283,12 @@ function resolveGameEntry(gameKey, title = "", cover = "") {
   const steamMatch = String(cover || "").match(/\/apps\/(\d+)\//);
   if (steamMatch) {
     const urls = buildSteamUrls(steamMatch[1]);
-    return {
-      key: gameKey || "GAME",
-      label: title || gameKey || "Jogo",
-      local: "",
-      urls,
-      fallback: urls[0] || "",
-      cover: urls[0] || "",
-    };
+    return { key: gameKey || "GAME", label: title || gameKey || "Jogo", local: "", urls, fallback: urls[0] || "", cover: urls[0] || "" };
   }
 
   const isHttp = typeof cover === "string" && /^https?:\/\//i.test(cover);
-  const urls = isHttp ? [cover, `https://wsrv.nl/?url=${encodeURIComponent(cover)}&w=460&output=jpg`] : (cover ? [cover] : []);
-  return {
-    key: gameKey || "GAME",
-    label: title || gameKey || "Jogo",
-    local: isHttp ? "" : (cover || ""),
-    urls,
-    fallback: urls[0] || "",
-    cover: cover || "",
-  };
+  const urls = isHttp ? [cover, `https://wsrv.nl/?url=${encodeURIComponent(cover)}&w=460&output=jpg`] : [];
+  return { key: gameKey || "GAME", label: title || gameKey || "Jogo", local: "", urls, fallback: urls[0] || "", cover: cover || "" };
 }
 
 function advanceImgFallback(img) {
@@ -287,17 +307,39 @@ function advanceImgFallback(img) {
 function setFeedback(elId, message, type = "error") {
   const el = document.getElementById(elId);
   if (!el) return;
-  if (!message) { el.textContent = ""; el.className = "auth-feedback hidden"; return; }
+  if (!message) {
+    el.textContent = "";
+    el.className = "auth-feedback hidden";
+    return;
+  }
   el.textContent = message;
   el.className = `auth-feedback ${type}`;
 }
-function setAuthFeedback(msg, type = "error", showLocal = false) { setFeedback("auth-feedback", msg, type); document.getElementById("btn-local-fallback")?.classList.toggle("hidden", !showLocal); }
-function setFeedFeedback(msg, type = "error") { setFeedback("feed-feedback", msg, type); }
-function setSettingsFeedback(msg, type = "error") { setFeedback("settings-feedback", msg, type); }
-function setPostFeedback(msg, type = "error") { setFeedback("post-feedback", msg, type); }
+function setAuthFeedback(msg, type = "error", showLocal = false) {
+  setFeedback("auth-feedback", msg, type);
+  document.getElementById("btn-local-fallback")?.classList.toggle("hidden", !showLocal);
+}
+function setFeedFeedback(msg, type = "error") {
+  setFeedback("feed-feedback", msg, type);
+}
+function setSettingsFeedback(msg, type = "error") {
+  setFeedback("settings-feedback", msg, type);
+}
+function setPostFeedback(msg, type = "error") {
+  setFeedback("post-feedback", msg, type);
+}
+function setCommunityFeedback(msg, type = "error") {
+  setFeedback("community-feedback", msg, type);
+}
 
-function escapeHtml(text) { const d = document.createElement("div"); d.textContent = String(text ?? ""); return d.innerHTML; }
-function escapeAttr(text) { return escapeHtml(text).replace(/"/g, "&quot;"); }
+function escapeHtml(text) {
+  const d = document.createElement("div");
+  d.textContent = String(text ?? "");
+  return d.innerHTML;
+}
+function escapeAttr(text) {
+  return escapeHtml(text).replace(/"/g, "&quot;");
+}
 
 function formatPostDate(iso) {
   if (!iso) return "";
@@ -309,9 +351,10 @@ function formatPostDate(iso) {
 }
 
 function buildImgTag(game, cls, alt) {
-  const urls = Array.isArray(game?.urls) && game.urls.length
-    ? game.urls
-    : [game?.fallback, game?.local, game?.cover].filter(Boolean);
+  const urls =
+    Array.isArray(game?.urls) && game.urls.length
+      ? game.urls
+      : [game?.fallback, game?.cover].filter((u) => /^https?:\/\//i.test(String(u || "")));
   const src = urls[0] || "";
   const label = game?.label || game?.key || "GAME";
   const svgFallback = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
@@ -324,7 +367,9 @@ function renderEmojiBar() {
   const bar = document.getElementById("emoji-bar");
   const textarea = document.getElementById("post-content");
   if (!bar || !textarea) return;
-  bar.innerHTML = EMOJI_PRESETS.map((em) => `<button type="button" class="emoji-btn" onclick="insertEmoji('${em}')" aria-label="Inserir ${em}">${em}</button>`).join("");
+  bar.innerHTML = EMOJI_PRESETS.map(
+    (em) => `<button type="button" class="emoji-btn" onclick="insertEmoji('${em}')" aria-label="Inserir ${em}">${em}</button>`
+  ).join("");
 }
 
 function insertEmoji(emoji) {
@@ -347,8 +392,14 @@ function clearPostMedia() {
   const preview = document.getElementById("post-media-preview");
   const badge = document.getElementById("post-media-badge");
   if (input) input.value = "";
-  if (preview) { preview.innerHTML = ""; preview.classList.add("hidden"); }
-  if (badge) { badge.textContent = ""; badge.classList.add("hidden"); }
+  if (preview) {
+    preview.innerHTML = "";
+    preview.classList.add("hidden");
+  }
+  if (badge) {
+    badge.textContent = "";
+    badge.classList.add("hidden");
+  }
 }
 
 function handlePostMediaChange(event) {
@@ -379,24 +430,198 @@ function handlePostMediaChange(event) {
   }
   if (preview) {
     preview.classList.remove("hidden");
-    preview.innerHTML = type === "video"
-      ? `<video src="${escapeAttr(previewUrl)}" controls playsinline muted></video>`
-      : `<img src="${escapeAttr(previewUrl)}" alt="Prévia da mídia">`;
+    preview.innerHTML =
+      type === "video"
+        ? `<video src="${escapeAttr(previewUrl)}" controls playsinline muted></video>`
+        : `<img src="${escapeAttr(previewUrl)}" alt="Prévia da mídia">`;
   }
 }
 
 function readLocalPosts() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_POSTS_LOCAL_KEY)) || []; } catch { return []; }
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_POSTS_LOCAL_KEY)) || [];
+  } catch {
+    return [];
+  }
 }
 function writeLocalPosts(posts) {
-  try { localStorage.setItem(STORAGE_POSTS_LOCAL_KEY, JSON.stringify(posts.slice(0, 60))); } catch {}
+  try {
+    localStorage.setItem(STORAGE_POSTS_LOCAL_KEY, JSON.stringify(posts.slice(0, 60)));
+  } catch {}
 }
 function readLocalJson(key, fallback) {
-  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
 }
 function writeLocalJson(key, val) {
-  try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch {}
 }
+
+/* ==================== NOTIFICAÇÕES ==================== */
+
+async function loadNotifications() {
+  const user = activeSessionState.user;
+  if (!user) {
+    notifications = [];
+    renderNotifications();
+    return;
+  }
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { data, error } = await sb
+      .from("notifications")
+      .select("id, actor_id, actor_nick, actor_badge, type, message, post_id, is_read, created_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    if (!error && Array.isArray(data)) {
+      notifications = data.map((n) => ({
+        id: String(n.id),
+        actorNick: n.actor_nick || "Jogador",
+        actorBadge: n.actor_badge || AVATAR_PRESETS[0].key,
+        type: n.type || "info",
+        message: n.message || "",
+        postId: n.post_id || "",
+        isRead: Boolean(n.is_read),
+        createdAt: n.created_at || "",
+      }));
+      renderNotifications();
+      return;
+    }
+  }
+  const myKey = String(activeSessionState.mode === "supabase" ? user.id : user.email);
+  const all = readLocalJson(STORAGE_NOTIFS_LOCAL_KEY, {});
+  notifications = all[myKey] || [];
+  renderNotifications();
+}
+
+function saveLocalNotifications(targetUserId, list) {
+  const all = readLocalJson(STORAGE_NOTIFS_LOCAL_KEY, {});
+  all[String(targetUserId)] = list.slice(0, 50);
+  writeLocalJson(STORAGE_NOTIFS_LOCAL_KEY, all);
+}
+
+async function createNotification({ targetUserId, type, message, postId = "" }) {
+  const actor = activeSessionState.user;
+  if (!actor || !targetUserId) return;
+  const myId = String(activeSessionState.mode === "supabase" ? actor.id : actor.email);
+  if (String(targetUserId) === myId) return;
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { error } = await sb.from("notifications").insert({
+      user_id: targetUserId,
+      actor_id: actor.id,
+      actor_nick: actor.nick || "Jogador",
+      actor_badge: actor.badge || AVATAR_PRESETS[0].key,
+      type,
+      message,
+      post_id: postId ? String(postId) : null,
+      is_read: false,
+    });
+    if (!error) return;
+  }
+
+  const all = readLocalJson(STORAGE_NOTIFS_LOCAL_KEY, {});
+  const targetList = all[String(targetUserId)] || [];
+  targetList.unshift({
+    id: String(Date.now()),
+    actorNick: actor.nick || "Jogador",
+    actorBadge: actor.badge || AVATAR_PRESETS[0].key,
+    type,
+    message,
+    postId: postId ? String(postId) : "",
+    isRead: false,
+    createdAt: new Date().toISOString(),
+  });
+  saveLocalNotifications(targetUserId, targetList);
+}
+
+function subscribeNotificationsRealtime() {
+  const sb = getActiveSupabase();
+  const user = activeSessionState.user;
+  if (!sb || !user || notificationsChannel) return;
+  notificationsChannel = sb
+    .channel(`public:notifications:${user.id}`)
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${user.id}` },
+      () => loadNotifications()
+    )
+    .subscribe();
+}
+
+async function markAllNotificationsRead() {
+  const user = activeSessionState.user;
+  if (!user) return;
+  notifications = notifications.map((n) => ({ ...n, isRead: true }));
+  renderNotifications();
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    await sb.from("notifications").update({ is_read: true }).eq("user_id", user.id).eq("is_read", false);
+  } else {
+    saveLocalNotifications(user.email, notifications);
+  }
+}
+
+async function clearAllNotifications() {
+  const user = activeSessionState.user;
+  if (!user) return;
+  notifications = [];
+  renderNotifications();
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    await sb.from("notifications").delete().eq("user_id", user.id);
+  } else {
+    saveLocalNotifications(user.email, []);
+  }
+}
+
+function renderNotifications() {
+  const badge = document.getElementById("notif-badge");
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
+  if (badge) {
+    badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
+    badge.classList.toggle("hidden", unreadCount === 0);
+  }
+
+  const listEl = document.getElementById("notifications-list");
+  if (!listEl) return;
+
+  if (!notifications.length) {
+    listEl.innerHTML = `<div class="feed-item"><span>Nenhuma notificação por enquanto.</span></div>`;
+    return;
+  }
+
+  listEl.innerHTML = notifications
+    .map((n) => {
+      const preset = AVATAR_MAP[n.actorBadge] || AVATAR_PRESETS[0];
+      const icon = n.type === "friend" ? "🤝" : n.type === "comment" ? "💬" : "👍";
+      return `
+        <div class="notif-item ${n.isRead ? "" : "unread"}">
+          <div class="notif-main">
+            <img src="${escapeAttr(preset.src)}" alt="${escapeAttr(n.actorNick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
+            <div class="notif-text">
+              <strong>${icon} ${escapeHtml(n.message)}</strong>
+              <span>${escapeHtml(formatPostDate(n.createdAt))}</span>
+            </div>
+          </div>
+          ${n.postId ? `<button type="button" class="nav-btn" onclick="switchTab('social')">Ver feed</button>` : ""}
+        </div>
+      `;
+    })
+    .join("");
+}
+
+/* ==================== FEED / POSTS ==================== */
 
 async function uploadPostMediaToSupabase(file, userId) {
   const sb = getActiveSupabase();
@@ -421,7 +646,11 @@ async function loadPostInteractions() {
 
     const [{ data: rxData }, { data: cmData }] = await Promise.all([
       sb.from("post_reactions").select("post_id, user_id, reaction").in("post_id", postIds),
-      sb.from("post_comments").select("id, post_id, author_id, author_nick, author_badge, content, created_at").in("post_id", postIds).order("created_at", { ascending: true }),
+      sb
+        .from("post_comments")
+        .select("id, post_id, author_id, author_nick, author_badge, content, created_at")
+        .in("post_id", postIds)
+        .order("created_at", { ascending: true }),
     ]);
 
     const rxMap = {};
@@ -488,15 +717,13 @@ function subscribePostsRealtime() {
   if (!sb || postsChannel) return;
   postsChannel = sb
     .channel("public:posts")
-    .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, () => {
-      loadFeedPosts();
-    })
-    .on("postgres_changes", { event: "*", schema: "public", table: "post_reactions" }, () => {
-      loadPostInteractions().then(renderPostsFeed);
-    })
-    .on("postgres_changes", { event: "*", schema: "public", table: "post_comments" }, () => {
-      loadPostInteractions().then(renderPostsFeed);
-    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, () => loadFeedPosts())
+    .on("postgres_changes", { event: "*", schema: "public", table: "post_reactions" }, () =>
+      loadPostInteractions().then(renderPostsFeed)
+    )
+    .on("postgres_changes", { event: "*", schema: "public", table: "post_comments" }, () =>
+      loadPostInteractions().then(renderPostsFeed)
+    )
     .subscribe();
 }
 
@@ -517,7 +744,7 @@ async function handleCreatePost(event) {
   try {
     const user = activeSessionState.user;
     let mediaUrl = "";
-    let mediaType = pendingPostMedia.type || "";
+    const mediaType = pendingPostMedia.type || "";
 
     const sb = getActiveSupabase();
     if (activeSessionState.mode === "supabase" && sb) {
@@ -610,7 +837,7 @@ async function setPostReaction(postId, reactionKey) {
   const user = activeSessionState.user;
   if (!user) return;
   const pid = String(postId);
-  const myId = String(activeSessionState.mode === "supabase" ? user.id : (user.email || user.id));
+  const myId = String(activeSessionState.mode === "supabase" ? user.id : user.email || user.id);
   openPickerPostId = null;
 
   const list = postReactions[pid] ? [...postReactions[pid]] : [];
@@ -629,13 +856,24 @@ async function setPostReaction(postId, reactionKey) {
     if (isRemoving) {
       await sb.from("post_reactions").delete().eq("post_id", postId).eq("user_id", user.id);
     } else {
-      await sb.from("post_reactions").upsert(
-        { post_id: postId, user_id: user.id, reaction: reactionKey },
-        { onConflict: "post_id,user_id" }
-      );
+      await sb
+        .from("post_reactions")
+        .upsert({ post_id: postId, user_id: user.id, reaction: reactionKey }, { onConflict: "post_id,user_id" });
     }
   } else {
     writeLocalJson(STORAGE_REACTIONS_LOCAL_KEY, postReactions);
+  }
+
+  if (!isRemoving) {
+    const targetPost = feedPosts.find((p) => String(p.id) === pid);
+    if (targetPost) {
+      await createNotification({
+        targetUserId: targetPost.userId,
+        type: "reaction",
+        message: `${user.nick} reagiu com ${REACTION_MAP[reactionKey]?.emoji || "👍"} à sua postagem.`,
+        postId: pid,
+      });
+    }
   }
 }
 
@@ -693,6 +931,16 @@ async function handleCreateComment(event, postId) {
     writeLocalJson(STORAGE_COMMENTS_LOCAL_KEY, postComments);
   }
 
+  const targetPost = feedPosts.find((p) => String(p.id) === pid);
+  if (targetPost) {
+    await createNotification({
+      targetUserId: targetPost.userId,
+      type: "comment",
+      message: `${user.nick} comentou na sua postagem.`,
+      postId: pid,
+    });
+  }
+
   openCommentsPostIds.add(pid);
   renderPostsFeed();
 }
@@ -720,110 +968,125 @@ function renderPostsFeed() {
     return;
   }
   const currentUser = activeSessionState.user;
-  const myId = currentUser ? String(activeSessionState.mode === "supabase" ? currentUser.id : (currentUser.email || currentUser.id)) : "";
+  const myId = currentUser
+    ? String(activeSessionState.mode === "supabase" ? currentUser.id : currentUser.email || currentUser.id)
+    : "";
 
-  list.innerHTML = feedPosts.map((p) => {
-    const pid = String(p.id);
-    const preset = AVATAR_MAP[p.authorBadge] || AVATAR_PRESETS[0];
-    const isOwner = currentUser && (
-      String(p.userId) === String(currentUser.id) ||
-      String(p.userId) === String(currentUser.email)
-    );
+  list.innerHTML = feedPosts
+    .map((p) => {
+      const pid = String(p.id);
+      const preset = AVATAR_MAP[p.authorBadge] || AVATAR_PRESETS[0];
+      const isOwner =
+        currentUser &&
+        (String(p.userId) === String(currentUser.id) || String(p.userId) === String(currentUser.email));
 
-    let mediaHtml = "";
-    if (p.mediaUrl) {
-      mediaHtml = p.mediaType === "video"
-        ? `<div class="post-media-box"><video src="${escapeAttr(p.mediaUrl)}" controls playsinline preload="metadata"></video></div>`
-        : `<div class="post-media-box"><img src="${escapeAttr(p.mediaUrl)}" alt="Mídia da postagem" loading="lazy"></div>`;
-    }
+      let mediaHtml = "";
+      if (p.mediaUrl) {
+        mediaHtml =
+          p.mediaType === "video"
+            ? `<div class="post-media-box"><video src="${escapeAttr(p.mediaUrl)}" controls playsinline preload="metadata"></video></div>`
+            : `<div class="post-media-box"><img src="${escapeAttr(p.mediaUrl)}" alt="Mídia da postagem" loading="lazy"></div>`;
+      }
 
-    const reactions = postReactions[pid] || [];
-    const myReactionObj = reactions.find((r) => String(r.userId) === myId);
-    const myReaction = myReactionObj ? REACTION_MAP[myReactionObj.reaction] : null;
-    const uniqueEmojis = [...new Set(reactions.map((r) => REACTION_MAP[r.reaction]?.emoji).filter(Boolean))].slice(0, 3);
+      const reactions = postReactions[pid] || [];
+      const myReactionObj = reactions.find((r) => String(r.userId) === myId);
+      const myReaction = myReactionObj ? REACTION_MAP[myReactionObj.reaction] : null;
+      const uniqueEmojis = [...new Set(reactions.map((r) => REACTION_MAP[r.reaction]?.emoji).filter(Boolean))].slice(0, 3);
 
-    const comments = postComments[pid] || [];
-    const commentsOpen = openCommentsPostIds.has(pid);
+      const comments = postComments[pid] || [];
+      const commentsOpen = openCommentsPostIds.has(pid);
 
-    const pickerHtml = REACTIONS.map((r) => `
-      <button type="button" class="reaction-option" title="${escapeAttr(r.label)}" onclick="setPostReaction('${escapeAttr(pid)}', '${r.key}')">${r.emoji}</button>
-    `).join("");
+      const pickerHtml = REACTIONS.map(
+        (r) =>
+          `<button type="button" class="reaction-option" title="${escapeAttr(r.label)}" onclick="setPostReaction('${escapeAttr(pid)}', '${r.key}')">${r.emoji}</button>`
+      ).join("");
 
-    const commentsListHtml = comments.length
-      ? comments.map((c) => {
-          const cp = AVATAR_MAP[c.authorBadge] || AVATAR_PRESETS[0];
-          const canDel = currentUser && (String(c.authorId) === myId || isOwner);
-          return `
-            <div class="comment-item">
-              <img class="comment-avatar" src="${escapeAttr(cp.src)}" alt="${escapeAttr(c.authorNick)}" data-fb="${escapeAttr(cp.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
-              <div class="comment-bubble">
-                <div class="comment-head">
-                  <strong>${escapeHtml(c.authorNick)}</strong>
-                  <span>
-                    ${escapeHtml(formatPostDate(c.createdAt))}
-                    ${canDel ? ` • <button type="button" class="comment-del-btn" onclick="deleteComment('${escapeAttr(pid)}', '${escapeAttr(String(c.id))}')">Excluir</button>` : ""}
-                  </span>
+      const commentsListHtml = comments.length
+        ? comments
+            .map((c) => {
+              const cp = AVATAR_MAP[c.authorBadge] || AVATAR_PRESETS[0];
+              const canDel = currentUser && (String(c.authorId) === myId || isOwner);
+              return `
+                <div class="comment-item">
+                  <img class="comment-avatar" src="${escapeAttr(cp.src)}" alt="${escapeAttr(c.authorNick)}" data-fb="${escapeAttr(cp.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
+                  <div class="comment-bubble">
+                    <div class="comment-head">
+                      <strong>${escapeHtml(c.authorNick)}</strong>
+                      <span>
+                        ${escapeHtml(formatPostDate(c.createdAt))}
+                        ${canDel ? ` • <button type="button" class="comment-del-btn" onclick="deleteComment('${escapeAttr(pid)}', '${escapeAttr(String(c.id))}')">Excluir</button>` : ""}
+                      </span>
+                    </div>
+                    <p class="comment-text">${escapeHtml(c.content)}</p>
+                  </div>
                 </div>
-                <p class="comment-text">${escapeHtml(c.content)}</p>
+              `;
+            })
+            .join("")
+        : `<span style="font-size:12px;color:var(--muted);">Nenhum comentário ainda.</span>`;
+
+      return `
+        <article class="post-card">
+          <div class="post-card-header">
+            <div class="post-author">
+              <img src="${escapeAttr(preset.src)}" alt="${escapeAttr(p.authorNick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
+              <div>
+                <strong>${escapeHtml(p.authorNick)}</strong>
+                <span>${escapeHtml(formatPostDate(p.createdAt))}</span>
               </div>
             </div>
-          `;
-        }).join("")
-      : `<span style="font-size:12px;color:var(--muted);">Nenhum comentário ainda.</span>`;
-
-    return `
-      <article class="post-card">
-        <div class="post-card-header">
-          <div class="post-author">
-            <img src="${escapeAttr(preset.src)}" alt="${escapeAttr(p.authorNick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
-            <div>
-              <strong>${escapeHtml(p.authorNick)}</strong>
-              <span>${escapeHtml(formatPostDate(p.createdAt))}</span>
-            </div>
+            ${isOwner ? `<button type="button" class="nav-btn logout-btn" onclick="deletePost('${escapeAttr(pid)}')">Excluir</button>` : ""}
           </div>
-          ${isOwner ? `<button type="button" class="nav-btn logout-btn" onclick="deletePost('${escapeAttr(pid)}')">Excluir</button>` : ""}
-        </div>
 
-        ${p.content ? `<p class="post-text">${escapeHtml(p.content)}</p>` : ""}
-        ${mediaHtml}
+          ${p.content ? `<p class="post-text">${escapeHtml(p.content)}</p>` : ""}
+          ${mediaHtml}
 
-        ${(reactions.length || comments.length) ? `
-          <div class="post-stats-bar">
-            <div class="post-stats-reactions">
-              ${uniqueEmojis.length ? `<span class="post-reaction-bubbles">${uniqueEmojis.join("")}</span><span>${reactions.length}</span>` : ""}
+          ${
+            reactions.length || comments.length
+              ? `
+            <div class="post-stats-bar">
+              <div class="post-stats-reactions">
+                ${uniqueEmojis.length ? `<span class="post-reaction-bubbles">${uniqueEmojis.join("")}</span><span>${reactions.length}</span>` : ""}
+              </div>
+              <span>${comments.length ? `${comments.length} ${comments.length === 1 ? "comentário" : "comentários"}` : ""}</span>
             </div>
-            <span>${comments.length ? `${comments.length} ${comments.length === 1 ? "comentário" : "comentários"}` : ""}</span>
-          </div>
-        ` : ""}
+          `
+              : ""
+          }
 
-        <div class="post-action-bar">
-          <div class="reaction-wrapper ${openPickerPostId === pid ? "open" : ""}">
-            <div class="reaction-picker">${pickerHtml}</div>
-            <button type="button"
-              class="post-action-btn ${myReaction ? `reacted-${myReaction.key}` : ""}"
-              onclick="toggleReactionPicker('${escapeAttr(pid)}')">
-              <span>${myReaction ? myReaction.emoji : "👍"}</span>
-              <span>${myReaction ? myReaction.label : "Curtir"}</span>
+          <div class="post-action-bar">
+            <div class="reaction-wrapper ${openPickerPostId === pid ? "open" : ""}">
+              <div class="reaction-picker">${pickerHtml}</div>
+              <button type="button"
+                class="post-action-btn ${myReaction ? `reacted-${myReaction.key}` : ""}"
+                onclick="toggleReactionPicker('${escapeAttr(pid)}')">
+                <span>${myReaction ? myReaction.emoji : "👍"}</span>
+                <span>${myReaction ? myReaction.label : "Curtir"}</span>
+              </button>
+            </div>
+            <button type="button" class="post-action-btn" onclick="toggleCommentsBox('${escapeAttr(pid)}')">
+              <span>💬</span>
+              <span>Comentar</span>
             </button>
           </div>
-          <button type="button" class="post-action-btn" onclick="toggleCommentsBox('${escapeAttr(pid)}')">
-            <span>💬</span>
-            <span>Comentar</span>
-          </button>
-        </div>
 
-        ${commentsOpen ? `
-          <div class="post-comments-box">
-            <div class="comments-list">${commentsListHtml}</div>
-            <form class="comment-form" onsubmit="handleCreateComment(event, '${escapeAttr(pid)}')">
-              <input type="text" id="comment-input-${escapeAttr(pid)}" maxlength="400" placeholder="Escreva um comentário..." required>
-              <button type="submit" class="cta-btn comment-send-btn">Enviar</button>
-            </form>
-          </div>
-        ` : ""}
-      </article>
-    `;
-  }).join("");
+          ${
+            commentsOpen
+              ? `
+            <div class="post-comments-box">
+              <div class="comments-list">${commentsListHtml}</div>
+              <form class="comment-form" onsubmit="handleCreateComment(event, '${escapeAttr(pid)}')">
+                <input type="text" id="comment-input-${escapeAttr(pid)}" maxlength="400" placeholder="Escreva um comentário..." required>
+                <button type="submit" class="cta-btn comment-send-btn">Enviar</button>
+              </form>
+            </div>
+          `
+              : ""
+          }
+        </article>
+      `;
+    })
+    .join("");
 }
 
 function selectAvatarPreset(key, prefix = "reg") {
@@ -862,17 +1125,111 @@ function populateGameSelect(filterText = "") {
   if (!select) return;
   const previous = select.value;
   const q = filterText.trim().toLowerCase();
-  const filtered = q ? GAME_CATALOG.filter((g) => g.label.toLowerCase().includes(q) || String(g.steamId || "").includes(q)) : GAME_CATALOG;
+  const filtered = q
+    ? GAME_CATALOG.filter((g) => g.label.toLowerCase().includes(q) || String(g.steamId || "").includes(q))
+    : GAME_CATALOG;
   const list = filtered.length ? filtered : GAME_CATALOG;
   select.innerHTML = list.map((g) => `<option value="${escapeAttr(g.key)}">${escapeHtml(g.label)}</option>`).join("");
   if (list.some((g) => g.key === previous)) select.value = previous;
   else if (list[0]) select.value = list[0].key;
 }
 
-function getUsers() { try { return JSON.parse(localStorage.getItem(STORAGE_USERS_KEY)) || []; } catch { return []; } }
-function saveUsers(users) { localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(users)); }
-function getSessionEmail() { return localStorage.getItem(STORAGE_SESSION_KEY); }
-function setSessionEmail(email) { email ? localStorage.setItem(STORAGE_SESSION_KEY, email) : localStorage.removeItem(STORAGE_SESSION_KEY); }
+function getUsers() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_USERS_KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+function saveUsers(users) {
+  localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(users));
+}
+function getSessionEmail() {
+  return localStorage.getItem(STORAGE_SESSION_KEY);
+}
+function setSessionEmail(email) {
+  email ? localStorage.setItem(STORAGE_SESSION_KEY, email) : localStorage.removeItem(STORAGE_SESSION_KEY);
+}
+
+async function loadFriendships() {
+  const current = activeSessionState.user;
+  if (!current) {
+    friendIds = new Set();
+    return;
+  }
+  const myKey = String(activeSessionState.mode === "supabase" ? current.id : current.email);
+  const localAll = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
+  const sb = getActiveSupabase();
+
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { data, error } = await sb.from("friendships").select("friend_id").eq("user_id", current.id);
+    if (!error && Array.isArray(data)) {
+      friendIds = new Set(data.map((r) => String(r.friend_id)));
+      return;
+    }
+  }
+  friendIds = new Set((localAll[myKey] || []).map(String));
+}
+
+function saveLocalFriendships() {
+  const current = activeSessionState.user;
+  if (!current) return;
+  const myKey = String(activeSessionState.mode === "supabase" ? current.id : current.email);
+  const localAll = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
+  localAll[myKey] = [...friendIds];
+  writeLocalJson(STORAGE_FRIENDS_LOCAL_KEY, localAll);
+}
+
+async function addFriend(targetId) {
+  const current = activeSessionState.user;
+  if (!current || !targetId) return;
+  const tid = String(targetId);
+  friendIds.add(tid);
+  renderCommunityPanels();
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { error } = await sb
+      .from("friendships")
+      .upsert({ user_id: current.id, friend_id: tid }, { onConflict: "user_id,friend_id" });
+    if (error) saveLocalFriendships();
+  } else {
+    saveLocalFriendships();
+  }
+
+  await createNotification({
+    targetUserId: tid,
+    type: "friend",
+    message: `${current.nick} adicionou você como amigo.`,
+  });
+
+  setCommunityFeedback("Amigo adicionado!", "warn");
+}
+
+async function removeFriend(targetId) {
+  const current = activeSessionState.user;
+  if (!current || !targetId) return;
+  const tid = String(targetId);
+  friendIds.delete(tid);
+  renderCommunityPanels();
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { error } = await sb.from("friendships").delete().eq("user_id", current.id).eq("friend_id", tid);
+    if (error) saveLocalFriendships();
+  } else {
+    saveLocalFriendships();
+  }
+  setCommunityFeedback("Amigo removido da sua lista.", "warn");
+}
+
+function switchCommunitySubtab(subtab) {
+  communitySubtab = subtab === "friends" ? "friends" : "suggested";
+  document.getElementById("subtab-suggested")?.classList.toggle("active", communitySubtab === "suggested");
+  document.getElementById("subtab-friends")?.classList.toggle("active", communitySubtab === "friends");
+  document.getElementById("community-suggested-panel")?.classList.toggle("hidden", communitySubtab !== "suggested");
+  document.getElementById("community-friends-panel")?.classList.toggle("hidden", communitySubtab !== "friends");
+}
 
 async function loadCommunityProfiles() {
   const current = activeSessionState.user;
@@ -880,43 +1237,101 @@ async function loadCommunityProfiles() {
   const list = [];
 
   if (activeSessionState.mode === "supabase" && sb) {
-    const { data, error } = await sb.from("profiles").select("id, nick, platform, badge").limit(40);
+    const { data, error } = await sb.from("profiles").select("id, nick, platform, badge").limit(60);
     if (!error && Array.isArray(data)) {
-      data.forEach((p) => list.push({ id: String(p.id), nick: p.nick || "Jogador", platform: p.platform || "", badge: p.badge || AVATAR_PRESETS[0].key, isMe: current && String(p.id) === String(current.id) }));
+      data.forEach((p) =>
+        list.push({
+          id: String(p.id),
+          nick: p.nick || "Jogador",
+          platform: p.platform || "",
+          badge: p.badge || AVATAR_PRESETS[0].key,
+          isMe: current && String(p.id) === String(current.id),
+        })
+      );
     }
   } else {
-    getUsers().forEach((u) => list.push({ id: String(u.email), nick: u.nick || "Jogador", platform: u.platform || "", badge: u.badge || AVATAR_PRESETS[0].key, isMe: current && String(u.email).toLowerCase() === String(current.email || "").toLowerCase() }));
+    getUsers().forEach((u) =>
+      list.push({
+        id: String(u.email),
+        nick: u.nick || "Jogador",
+        platform: u.platform || "",
+        badge: u.badge || AVATAR_PRESETS[0].key,
+        isMe: current && String(u.email).toLowerCase() === String(current.email || "").toLowerCase(),
+      })
+    );
   }
 
-  if (current) {
-    const myId = String(activeSessionState.mode === "supabase" ? current.id : current.email);
-    if (!list.some((p) => p.isMe)) list.unshift({ id: myId, nick: current.nick || "Você", platform: current.platform || "", badge: current.badge || AVATAR_PRESETS[0].key, avatarUrl: current.avatarUrl || "", isMe: true });
-  }
-  list.sort((a, b) => (b.isMe ? 1 : 0) - (a.isMe ? 1 : 0));
   communityProfiles = list;
-  renderStoriesBar();
+  await loadFriendships();
+  renderCommunityPanels();
 }
 
-function renderStoriesBar() {
-  const bar = document.getElementById("stories-bar");
-  const countEl = document.getElementById("stories-count");
+function renderCommunityPanels() {
+  const suggestedEl = document.getElementById("community-suggested-panel");
+  const friendsEl = document.getElementById("community-friends-panel");
   const cardEl = document.getElementById("selected-story-card");
-  if (!bar) return;
-  if (countEl) countEl.textContent = String(communityProfiles.length);
-  if (!communityProfiles.length) { bar.innerHTML = `<span style="font-size:12px;color:var(--muted);">Nenhum perfil encontrado.</span>`; cardEl?.classList.add("hidden"); return; }
-  bar.innerHTML = communityProfiles.map((p) => {
+  if (!suggestedEl || !friendsEl) return;
+
+  const q = communitySearchText.trim().toLowerCase();
+  const others = communityProfiles.filter((p) => !p.isMe);
+  const filtered = q ? others.filter((p) => p.nick.toLowerCase().includes(q)) : others;
+
+  const friendsList = filtered.filter((p) => friendIds.has(p.id));
+  const suggestedList = filtered.filter((p) => !friendIds.has(p.id));
+
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setTxt("community-count", others.length);
+  setTxt("suggested-count", others.filter((p) => !friendIds.has(p.id)).length);
+  setTxt("friends-count", others.filter((p) => friendIds.has(p.id)).length);
+
+  const buildCard = (p, isFriend) => {
     const preset = AVATAR_MAP[p.badge] || AVATAR_PRESETS[0];
     const src = p.avatarUrl || preset.src;
-    const isActive = selectedStoryProfileId === p.id;
-    return `<button type="button" class="story-item ${p.isMe ? "is-me" : ""} ${isActive ? "active" : ""}" onclick="selectStoryProfile('${escapeAttr(p.id)}')"><div class="story-ring"><img src="${escapeAttr(src)}" alt="${escapeAttr(p.nick)}" loading="lazy" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}"></div><span class="story-name">${escapeHtml(p.isMe ? "Você" : p.nick)}</span></button>`;
-  }).join("");
-  if (cardEl && !selectedStoryProfileId) { cardEl.classList.add("hidden"); cardEl.innerHTML = ""; }
+    return `
+      <div class="member-card">
+        <div class="member-info">
+          <img src="${escapeAttr(src)}" alt="${escapeAttr(p.nick)}" loading="lazy" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
+          <div>
+            <strong>${escapeHtml(p.nick)}</strong>
+            <span>${escapeHtml(p.platform || preset.label)}</span>
+          </div>
+        </div>
+        <div class="member-actions">
+          <button type="button" class="nav-btn" onclick="selectStoryProfile('${escapeAttr(p.id)}')">Ver perfil</button>
+          ${
+            isFriend
+              ? `<button type="button" class="nav-btn logout-btn" onclick="removeFriend('${escapeAttr(p.id)}')">Excluir amigo</button>`
+              : `<button type="button" class="nav-btn add-friend-btn" onclick="addFriend('${escapeAttr(p.id)}')">+ Adicionar</button>`
+          }
+        </div>
+      </div>
+    `;
+  };
+
+  suggestedEl.innerHTML = suggestedList.length
+    ? suggestedList.map((p) => buildCard(p, false)).join("")
+    : `<div class="feed-item"><span>Nenhum perfil sugerido encontrado.</span></div>`;
+
+  friendsEl.innerHTML = friendsList.length
+    ? friendsList.map((p) => buildCard(p, true)).join("")
+    : `<div class="feed-item"><span>Você ainda não adicionou amigos. Veja a aba Sugeridos!</span></div>`;
+
+  if (cardEl && !selectedStoryProfileId) {
+    cardEl.classList.add("hidden");
+    cardEl.innerHTML = "";
+  }
 }
 
 async function selectStoryProfile(id) {
-  if (selectedStoryProfileId === id) { selectedStoryProfileId = null; renderStoriesBar(); return; }
+  if (selectedStoryProfileId === id) {
+    selectedStoryProfileId = null;
+    renderCommunityPanels();
+    return;
+  }
   selectedStoryProfileId = id;
-  renderStoriesBar();
   const cardEl = document.getElementById("selected-story-card");
   const selected = communityProfiles.find((p) => p.id === id);
   if (!cardEl || !selected) return;
@@ -928,24 +1343,54 @@ async function selectStoryProfile(id) {
   } else if (activeSessionState.mode === "supabase" && sb) {
     cardEl.classList.remove("hidden");
     cardEl.innerHTML = `<span style="color:var(--muted);font-size:13px;">Carregando perfil de ${escapeHtml(selected.nick)}...</span>`;
-    const { data, error } = await sb.from("user_games").select("id, game_key, title, cover, status, rating, favorite").eq("user_id", selected.id).order("created_at", { ascending: false });
-    if (!error && Array.isArray(data)) friendGames = data.map((g) => ({ id: g.id, gameKey: g.game_key, title: g.title, cover: g.cover, status: g.status, rating: Number(g.rating || 0), favorite: Boolean(g.favorite) }));
+    const { data, error } = await sb
+      .from("user_games")
+      .select("id, game_key, title, cover, status, rating, favorite")
+      .eq("user_id", selected.id)
+      .order("created_at", { ascending: false });
+    if (!error && Array.isArray(data)) {
+      friendGames = data.map((g) => ({
+        id: g.id,
+        gameKey: g.game_key,
+        title: g.title,
+        cover: g.cover,
+        status: g.status,
+        rating: Number(g.rating || 0),
+        favorite: Boolean(g.favorite),
+      }));
+    }
   } else {
     friendGames = getUsers().find((u) => String(u.email) === String(selected.id))?.games || [];
   }
 
   const completed = friendGames.filter(isCompletedGame);
   const favorites = friendGames.filter((g) => g.favorite || g.status === "FUN");
-  const avg = completed.length ? (completed.reduce((acc, g) => acc + Number(g.rating || 0), 0) / completed.length).toFixed(1) : "0";
+  const avg = completed.length
+    ? (completed.reduce((acc, g) => acc + Number(g.rating || 0), 0) / completed.length).toFixed(1)
+    : "0";
   const platinas = completed.filter((g) => g.status === "PLATINUM" || g.status === "HUNDRED").length;
   const preset = AVATAR_MAP[selected.badge] || AVATAR_PRESETS[0];
   const src = selected.avatarUrl || preset.src;
 
-  const favHtml = favorites.length ? favorites.map((g) => `<div class="cover-tile">${buildImgTag(resolveGameEntry(g.gameKey, g.title, g.cover), "", g.title)}<div class="cover-tile-body"><strong>${escapeHtml(g.title)}</strong></div></div>`).join("") : `<span style="font-size:12px;color:var(--muted);">Nenhum favorito ainda.</span>`;
-  const compHtml = completed.length ? completed.map((g) => `<div class="cover-tile">${buildImgTag(resolveGameEntry(g.gameKey, g.title, g.cover), "", g.title)}<div class="cover-tile-body"><strong>${escapeHtml(g.title)}</strong><span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span></div></div>`).join("") : `<span style="font-size:12px;color:var(--muted);">Nenhum jogo zerado ainda.</span>`;
+  const favHtml = favorites.length
+    ? favorites
+        .map(
+          (g) =>
+            `<div class="cover-tile">${buildImgTag(resolveGameEntry(g.gameKey, g.title, g.cover), "", g.title)}<div class="cover-tile-body"><strong>${escapeHtml(g.title)}</strong></div></div>`
+        )
+        .join("")
+    : `<span style="font-size:12px;color:var(--muted);">Nenhum favorito ainda.</span>`;
+  const compHtml = completed.length
+    ? completed
+        .map(
+          (g) =>
+            `<div class="cover-tile">${buildImgTag(resolveGameEntry(g.gameKey, g.title, g.cover), "", g.title)}<div class="cover-tile-body"><strong>${escapeHtml(g.title)}</strong><span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span></div></div>`
+        )
+        .join("")
+    : `<span style="font-size:12px;color:var(--muted);">Nenhum jogo zerado ainda.</span>`;
 
   cardEl.classList.remove("hidden");
-  cardEl.innerHTML = `<div style="width:100%;display:flex;flex-direction:column;gap:14px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;"><div class="selected-story-info"><img src="${escapeAttr(src)}" alt="${escapeAttr(selected.nick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}"><div><strong>${escapeHtml(selected.nick)}${selected.isMe ? " (Você)" : ""}</strong><span>${escapeHtml(selected.platform || preset.label)}</span></div></div><button type="button" class="nav-btn" onclick="selectStoryProfile('${escapeAttr(selected.id)}')">Fechar</button></div><div class="stats-row" style="margin-bottom:0;"><div class="stat-card"><span class="stat-val">${completed.length}</span><span class="stat-label">Zerados</span></div><div class="stat-card"><span class="stat-val">${avg}</span><span class="stat-label">Nota Média</span></div><div class="stat-card"><span class="stat-val">${platinas}</span><span class="stat-label">Platinas</span></div></div><div><strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">⭐ Favoritos</strong><div class="covers-grid">${favHtml}</div></div><div><strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">✅ Zerados</strong><div class="covers-grid">${compHtml}</div></div></div>`;
+  cardEl.innerHTML = `<div style="width:100%;display:flex;flex-direction:column;gap:14px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;"><div class="selected-story-info"><img src="${escapeAttr(src)}" alt="${escapeAttr(selected.nick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}"><div><strong>${escapeHtml(selected.nick)}</strong><span>${escapeHtml(selected.platform || preset.label)}</span></div></div><button type="button" class="nav-btn" onclick="selectStoryProfile('${escapeAttr(selected.id)}')">Fechar</button></div><div class="stats-row" style="margin-bottom:0;"><div class="stat-card"><span class="stat-val">${completed.length}</span><span class="stat-label">Zerados</span></div><div class="stat-card"><span class="stat-val">${avg}</span><span class="stat-label">Nota Média</span></div><div class="stat-card"><span class="stat-val">${platinas}</span><span class="stat-label">Platinas</span></div></div><div><strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">⭐ Favoritos</strong><div class="covers-grid">${favHtml}</div></div><div><strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">✅ Zerados</strong><div class="covers-grid">${compHtml}</div></div></div>`;
 }
 
 function toggleAuth(mode) {
@@ -970,22 +1415,43 @@ function switchProfileSection(section) {
 }
 
 function switchTab(tab) {
-  setFeedFeedback(""); setSettingsFeedback(""); setPostFeedback("");
-  const validTab = tab === "social" ? "social" : "profile";
+  setFeedFeedback("");
+  setSettingsFeedback("");
+  setPostFeedback("");
+  setCommunityFeedback("");
+  const validTab = ["social", "community", "notifications", "profile"].includes(tab) ? tab : "profile";
   localStorage.setItem(STORAGE_ACTIVE_TAB_KEY, validTab);
   clearBootClasses();
+
+  const authEl = document.getElementById("auth-section");
+  if (authEl) {
+    authEl.classList.add("hidden");
+    authEl.style.display = "none";
+  }
+
   document.getElementById("social-feed-section")?.classList.toggle("hidden", validTab !== "social");
+  document.getElementById("community-section")?.classList.toggle("hidden", validTab !== "community");
+  document.getElementById("notifications-section")?.classList.toggle("hidden", validTab !== "notifications");
   document.getElementById("profile-section")?.classList.toggle("hidden", validTab !== "profile");
+
   document.getElementById("nav-btn-social")?.classList.toggle("active", validTab === "social");
+  document.getElementById("nav-btn-community")?.classList.toggle("active", validTab === "community");
+  document.getElementById("nav-btn-notifications")?.classList.toggle("active", validTab === "notifications");
   document.getElementById("nav-btn-profile")?.classList.toggle("active", validTab === "profile");
+
   if (validTab === "profile") {
     const savedSection = localStorage.getItem(STORAGE_PROFILE_SECTION_KEY) || "games";
     switchProfileSection(savedSection);
   }
-  if (validTab === "social") {
+  if (validTab === "community") {
     loadCommunityProfiles();
+  }
+  if (validTab === "social") {
     loadFeedPosts();
     subscribePostsRealtime();
+  }
+  if (validTab === "notifications") {
+    loadNotifications();
   }
 }
 
@@ -1002,7 +1468,10 @@ async function continueInLocalMode() {
   const d = pendingDraftRegister || { nick: "Jogador", email: "jogador@local.test", pass: "123456", badge: "JOEL" };
   const preset = AVATAR_MAP[d.badge] || AVATAR_PRESETS[0];
   const users = getUsers();
-  if (!users.some((u) => u.email === d.email)) { users.push({ nick: d.nick, email: d.email, pass: d.pass, platform: preset.label, badge: preset.key, games: [] }); saveUsers(users); }
+  if (!users.some((u) => u.email === d.email)) {
+    users.push({ nick: d.nick, email: d.email, pass: d.pass, platform: preset.label, badge: preset.key, games: [] });
+    saveUsers(users);
+  }
   setSessionEmail(d.email);
   await syncLocalState();
   renderAuthenticatedUI();
@@ -1014,12 +1483,16 @@ async function handleGoogleLogin() {
   const sb = getActiveSupabase();
   if (!sb) return setAuthFeedback("Supabase não está ativo.", "warn");
   localStorage.removeItem(STORAGE_FORCE_LOCAL_KEY);
-  const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin + window.location.pathname } });
+  const { error } = await sb.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: window.location.origin + window.location.pathname },
+  });
   if (error) setAuthFeedback(error.message, "error");
 }
 
 async function handleRegister(event) {
-  event.preventDefault(); setAuthFeedback("");
+  event.preventDefault();
+  setAuthFeedback("");
   const nick = document.getElementById("reg-nick").value.trim();
   const email = document.getElementById("reg-email").value.trim().toLowerCase();
   const pass = document.getElementById("reg-pass").value;
@@ -1028,17 +1501,27 @@ async function handleRegister(event) {
   localStorage.removeItem(STORAGE_FORCE_LOCAL_KEY);
   const sb = getActiveSupabase();
   if (sb) {
-    const { data, error } = await sb.auth.signUp({ email, password: pass, options: { data: { nick, platform: preset.label, badge: preset.key } } });
+    const { data, error } = await sb.auth.signUp({
+      email,
+      password: pass,
+      options: { data: { nick, platform: preset.label, badge: preset.key } },
+    });
     if (error) return setAuthFeedback(error.message, "error", true);
     const authUser = data.session?.user || data.user;
-    if (authUser) { await sb.from("profiles").upsert({ id: authUser.id, nick, platform: preset.label, badge: preset.key }); await syncSupabaseState(authUser); renderAuthenticatedUI(); switchTab("profile"); }
+    if (authUser) {
+      await sb.from("profiles").upsert({ id: authUser.id, nick, platform: preset.label, badge: preset.key });
+      await syncSupabaseState(authUser);
+      renderAuthenticatedUI();
+      switchTab("profile");
+    }
     return;
   }
   await continueInLocalMode();
 }
 
 async function handleLogin(event) {
-  event.preventDefault(); setAuthFeedback("");
+  event.preventDefault();
+  setAuthFeedback("");
   const email = document.getElementById("login-identifier").value.trim().toLowerCase();
   const pass = document.getElementById("login-pass").value;
   localStorage.removeItem(STORAGE_FORCE_LOCAL_KEY);
@@ -1066,12 +1549,19 @@ async function saveProfileSettings(event) {
   const preset = AVATAR_MAP[document.getElementById("edit-avatar")?.value] || AVATAR_PRESETS[0];
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
-    const { error } = await sb.from("profiles").upsert({ id: activeSessionState.user.id, nick: newNick, platform: preset.label, badge: preset.key });
+    const { error } = await sb
+      .from("profiles")
+      .upsert({ id: activeSessionState.user.id, nick: newNick, platform: preset.label, badge: preset.key });
     if (error) return setSettingsFeedback(error.message, "error");
   } else {
     const users = getUsers();
     const idx = users.findIndex((u) => u.email === getSessionEmail());
-    if (idx !== -1) { users[idx].nick = newNick; users[idx].platform = preset.label; users[idx].badge = preset.key; saveUsers(users); }
+    if (idx !== -1) {
+      users[idx].nick = newNick;
+      users[idx].platform = preset.label;
+      users[idx].badge = preset.key;
+      saveUsers(users);
+    }
   }
   activeSessionState.user = { ...activeSessionState.user, nick: newNick, platform: preset.label, badge: preset.key, avatarUrl: "" };
   writeUserCache(activeSessionState.mode, activeSessionState.user);
@@ -1083,7 +1573,14 @@ async function saveProfileSettings(event) {
 async function logout() {
   const sb = getActiveSupabase();
   if (sb) {
-    if (postsChannel) { await sb.removeChannel(postsChannel); postsChannel = null; }
+    if (postsChannel) {
+      await sb.removeChannel(postsChannel);
+      postsChannel = null;
+    }
+    if (notificationsChannel) {
+      await sb.removeChannel(notificationsChannel);
+      notificationsChannel = null;
+    }
     await sb.auth.signOut();
   }
   setSessionEmail(null);
@@ -1091,10 +1588,24 @@ async function logout() {
   localStorage.removeItem(STORAGE_PROFILE_SECTION_KEY);
   localStorage.removeItem(STORAGE_USER_CACHE_KEY);
   clearBootClasses();
+  document.documentElement.classList.add("tc-boot-guest");
   activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
-  communityProfiles = []; feedPosts = []; postReactions = {}; postComments = {}; selectedStoryProfileId = null;
-  ["nav-actions", "social-feed-section", "profile-section"].forEach((id) => document.getElementById(id)?.classList.add("hidden"));
-  document.getElementById("auth-section")?.classList.remove("hidden");
+  communityProfiles = [];
+  friendIds = new Set();
+  feedPosts = [];
+  postReactions = {};
+  postComments = {};
+  notifications = [];
+  selectedStoryProfileId = null;
+  ["nav-actions", "social-feed-section", "community-section", "notifications-section", "profile-section"].forEach((id) =>
+    document.getElementById(id)?.classList.add("hidden")
+  );
+  renderNotifications();
+  const authEl = document.getElementById("auth-section");
+  if (authEl) {
+    authEl.classList.remove("hidden");
+    authEl.style.display = "";
+  }
   toggleAuth("login");
 }
 
@@ -1106,11 +1617,36 @@ async function syncSupabaseState(authUser) {
     const { data: profile } = await sb.from("profiles").select("nick, platform, badge").eq("id", authUser.id).maybeSingle();
     const preset = AVATAR_MAP[profile?.badge] || AVATAR_PRESETS[0];
     const nick = profile?.nick || authUser.email?.split("@")[0] || "Jogador";
-    const { data: games } = await sb.from("user_games").select("id, game_key, title, cover, status, rating, favorite").eq("user_id", authUser.id).order("created_at", { ascending: false });
-    const userObj = { id: authUser.id, email: authUser.email, nick, platform: profile?.platform || preset.label, badge: preset.key, avatarUrl: "" };
-    activeSessionState = { mode: "supabase", user: userObj, games: (games || []).map((g) => ({ id: g.id, gameKey: g.game_key, title: g.title, cover: g.cover, status: g.status, rating: Number(g.rating || 0), favorite: Boolean(g.favorite) })) };
+    const { data: games } = await sb
+      .from("user_games")
+      .select("id, game_key, title, cover, status, rating, favorite")
+      .eq("user_id", authUser.id)
+      .order("created_at", { ascending: false });
+    const userObj = {
+      id: authUser.id,
+      email: authUser.email,
+      nick,
+      platform: profile?.platform || preset.label,
+      badge: preset.key,
+      avatarUrl: "",
+    };
+    activeSessionState = {
+      mode: "supabase",
+      user: userObj,
+      games: (games || []).map((g) => ({
+        id: g.id,
+        gameKey: g.game_key,
+        title: g.title,
+        cover: g.cover,
+        status: g.status,
+        rating: Number(g.rating || 0),
+        favorite: Boolean(g.favorite),
+      })),
+    };
     writeUserCache("supabase", userObj);
-  } finally { isSyncingAuth = false; }
+  } finally {
+    isSyncingAuth = false;
+  }
 }
 
 async function syncLocalState() {
@@ -1131,16 +1667,33 @@ async function addGame(event) {
     const favorite = status === "FUN" ? true : Boolean(document.getElementById("game-favorite").checked);
     const sb = getActiveSupabase();
     if (activeSessionState.mode === "supabase" && sb) {
-      await sb.from("user_games").insert({ user_id: activeSessionState.user.id, game_key: game.key, title: game.label, cover: game.cover, status, rating, favorite });
+      await sb.from("user_games").insert({
+        user_id: activeSessionState.user.id,
+        game_key: game.key,
+        title: game.label,
+        cover: game.cover,
+        status,
+        rating,
+        favorite,
+      });
       await syncSupabaseState(activeSessionState.user);
     } else {
       const users = getUsers();
       const idx = users.findIndex((u) => u.email === getSessionEmail());
-      if (idx !== -1) { users[idx].games = [{ id: String(Date.now()), gameKey: game.key, title: game.label, cover: game.cover, status, rating, favorite }, ...(users[idx].games || [])]; saveUsers(users); activeSessionState.games = users[idx].games; }
+      if (idx !== -1) {
+        users[idx].games = [
+          { id: String(Date.now()), gameKey: game.key, title: game.label, cover: game.cover, status, rating, favorite },
+          ...(users[idx].games || []),
+        ];
+        saveUsers(users);
+        activeSessionState.games = users[idx].games;
+      }
     }
     renderProfileAndFeed();
     setFeedFeedback("Jogo adicionado ao perfil!", "warn");
-  } finally { isSubmittingGame = false; }
+  } finally {
+    isSubmittingGame = false;
+  }
 }
 
 async function toggleFavorite(id) {
@@ -1149,7 +1702,14 @@ async function toggleFavorite(id) {
   cur.favorite = !cur.favorite;
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) await sb.from("user_games").update({ favorite: cur.favorite }).eq("id", id);
-  else { const users = getUsers(); const idx = users.findIndex((u) => u.email === getSessionEmail()); if (idx !== -1) { users[idx].games = activeSessionState.games; saveUsers(users); } }
+  else {
+    const users = getUsers();
+    const idx = users.findIndex((u) => u.email === getSessionEmail());
+    if (idx !== -1) {
+      users[idx].games = activeSessionState.games;
+      saveUsers(users);
+    }
+  }
   renderProfileAndFeed();
 }
 
@@ -1157,15 +1717,30 @@ async function removeGame(id) {
   activeSessionState.games = activeSessionState.games.filter((g) => String(g.id) !== String(id));
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) await sb.from("user_games").delete().eq("id", id);
-  else { const users = getUsers(); const idx = users.findIndex((u) => u.email === getSessionEmail()); if (idx !== -1) { users[idx].games = activeSessionState.games; saveUsers(users); } }
+  else {
+    const users = getUsers();
+    const idx = users.findIndex((u) => u.email === getSessionEmail());
+    if (idx !== -1) {
+      users[idx].games = activeSessionState.games;
+      saveUsers(users);
+    }
+  }
   renderProfileAndFeed();
 }
 
 function renderCoverTiles(containerId, list, emptyMsg, mode = "full") {
   const el = document.getElementById(containerId);
   if (!el) return;
-  if (!list.length) { el.innerHTML = `<div class="feed-item"><span>${escapeHtml(emptyMsg)}</span></div>`; return; }
-  el.innerHTML = list.map((g) => `<div class="cover-tile">${buildImgTag(resolveGameEntry(g.gameKey, g.title, g.cover), "", g.title)}<div class="cover-tile-body"><strong>${escapeHtml(g.title)}</strong>${mode === "full" ? `<span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span>` : ""}</div></div>`).join("");
+  if (!list.length) {
+    el.innerHTML = `<div class="feed-item"><span>${escapeHtml(emptyMsg)}</span></div>`;
+    return;
+  }
+  el.innerHTML = list
+    .map(
+      (g) =>
+        `<div class="cover-tile">${buildImgTag(resolveGameEntry(g.gameKey, g.title, g.cover), "", g.title)}<div class="cover-tile-body"><strong>${escapeHtml(g.title)}</strong>${mode === "full" ? `<span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span>` : ""}</div></div>`
+    )
+    .join("");
 }
 
 function renderProfileAndFeed() {
@@ -1180,27 +1755,57 @@ function renderProfileAndFeed() {
   const games = activeSessionState.games || [];
   const completed = games.filter(isCompletedGame);
   const favs = games.filter((g) => g.favorite || g.status === "FUN");
-  const avg = completed.length ? (completed.reduce((s, g) => s + Number(g.rating || 0), 0) / completed.length).toFixed(1) : "0";
+  const avg = completed.length
+    ? (completed.reduce((s, g) => s + Number(g.rating || 0), 0) / completed.length).toFixed(1)
+    : "0";
   document.getElementById("stat-zerados").textContent = String(completed.length);
   document.getElementById("stat-nota").textContent = avg;
-  document.getElementById("stat-trofeus").textContent = String(completed.filter((g) => g.status === "PLATINUM" || g.status === "HUNDRED").length);
+  document.getElementById("stat-trofeus").textContent = String(
+    completed.filter((g) => g.status === "PLATINUM" || g.status === "HUNDRED").length
+  );
 
   renderCoverTiles("favorites-grid", favs, "Nenhum jogo favoritado ainda.", "minimal");
   const filter = document.getElementById("profile-status-filter")?.value || "ALL";
-  renderCoverTiles("completed-grid", filter === "ALL" ? completed : completed.filter((g) => g.status === filter), "Nenhum jogo zerado nesse status.", "full");
+  renderCoverTiles(
+    "completed-grid",
+    filter === "ALL" ? completed : completed.filter((g) => g.status === filter),
+    "Nenhum jogo zerado nesse status.",
+    "full"
+  );
 
   const feedList = document.getElementById("feed-list");
-  feedList.innerHTML = games.length ? games.map((g) => `<article class="feed-item"><div class="feed-item-main">${buildImgTag(resolveGameEntry(g.gameKey, g.title, g.cover), "feed-cover", g.title)}<div><strong>${escapeHtml(g.title)}</strong><span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span></div></div><div class="feed-actions"><button type="button" class="nav-btn" onclick="toggleFavorite('${escapeAttr(String(g.id))}')">${g.favorite ? "★ Favorito" : "☆ Favoritar"}</button><button type="button" class="nav-btn logout-btn" onclick="removeGame('${escapeAttr(String(g.id))}')">Remover</button></div></article>`).join("") : `<div class="feed-item"><span>Nenhum jogo registrado.</span></div>`;
+  feedList.innerHTML = games.length
+    ? games
+        .map(
+          (g) =>
+            `<article class="feed-item"><div class="feed-item-main">${buildImgTag(resolveGameEntry(g.gameKey, g.title, g.cover), "feed-cover", g.title)}<div><strong>${escapeHtml(g.title)}</strong><span>${escapeHtml(STATUS_LABELS[g.status] || g.status)} • ${g.rating}/10</span></div></div><div class="feed-actions"><button type="button" class="nav-btn" onclick="toggleFavorite('${escapeAttr(String(g.id))}')">${g.favorite ? "★ Favorito" : "☆ Favoritar"}</button><button type="button" class="nav-btn logout-btn" onclick="removeGame('${escapeAttr(String(g.id))}')">Remover</button></div></article>`
+        )
+        .join("")
+    : `<div class="feed-item"><span>Nenhum jogo registrado.</span></div>`;
 }
 
 function renderAuthenticatedUI() {
   if (!activeSessionState.user) return;
-  document.getElementById("auth-section")?.classList.add("hidden");
-  document.getElementById("nav-actions")?.classList.remove("hidden");
+  clearBootClasses();
+
+  const authEl = document.getElementById("auth-section");
+  if (authEl) {
+    authEl.classList.add("hidden");
+    authEl.style.display = "none";
+  }
+
+  const navEl = document.getElementById("nav-actions");
+  if (navEl) {
+    navEl.classList.remove("hidden");
+    navEl.style.display = "";
+  }
+
   renderProfileAndFeed();
   loadCommunityProfiles();
   loadFeedPosts();
   subscribePostsRealtime();
+  loadNotifications();
+  subscribeNotificationsRealtime();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -1210,6 +1815,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   populateGameSelect("");
   document.getElementById("game-filter")?.addEventListener("input", (e) => populateGameSelect(e.target.value));
   document.getElementById("post-media-file")?.addEventListener("change", handlePostMediaChange);
+  document.getElementById("community-search")?.addEventListener("input", (e) => {
+    communitySearchText = e.target.value;
+    renderCommunityPanels();
+  });
 
   const savedTab = localStorage.getItem(STORAGE_ACTIVE_TAB_KEY) || "profile";
   const cached = readUserCache();
@@ -1222,9 +1831,24 @@ document.addEventListener("DOMContentLoaded", async () => {
   const sb = getActiveSupabase();
   if (sb) {
     const { data } = await sb.auth.getSession();
-    if (data.session?.user) { await syncSupabaseState(data.session.user); renderAuthenticatedUI(); switchTab(savedTab); return; }
+    if (data.session?.user) {
+      await syncSupabaseState(data.session.user);
+      renderAuthenticatedUI();
+      switchTab(savedTab);
+      return;
+    }
   }
   await syncLocalState();
-  if (activeSessionState.user) { renderAuthenticatedUI(); switchTab(savedTab); }
-  else { clearBootClasses(); document.getElementById("auth-section")?.classList.remove("hidden"); }
+  if (activeSessionState.user) {
+    renderAuthenticatedUI();
+    switchTab(savedTab);
+  } else {
+    clearBootClasses();
+    document.documentElement.classList.add("tc-boot-guest");
+    const authEl = document.getElementById("auth-section");
+    if (authEl) {
+      authEl.classList.remove("hidden");
+      authEl.style.display = "";
+    }
+  }
 });

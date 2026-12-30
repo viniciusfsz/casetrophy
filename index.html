@@ -14,7 +14,7 @@
           return k.indexOf("sb-") === 0 && k.indexOf("-auth-token") !== -1;
         });
         var savedTab = localStorage.getItem("trophycase_active_tab_v1") || "profile";
-        if (savedTab !== "social" && savedTab !== "profile") {
+        if (savedTab !== "social" && savedTab !== "community" && savedTab !== "notifications" && savedTab !== "profile") {
           savedTab = "profile";
         }
         var root = document.documentElement;
@@ -30,7 +30,7 @@
     })();
   </script>
 
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=25">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -46,6 +46,10 @@
 
       <nav id="nav-actions" class="hidden" aria-label="Navegação principal">
         <button type="button" onclick="switchTab('social')" class="nav-btn" id="nav-btn-social">Feed</button>
+        <button type="button" onclick="switchTab('community')" class="nav-btn" id="nav-btn-community">Comunidade</button>
+        <button type="button" onclick="switchTab('notifications')" class="nav-btn" id="nav-btn-notifications">
+          Notificações <span id="notif-badge" class="notif-badge hidden">0</span>
+        </button>
         <button type="button" onclick="switchTab('profile')" class="nav-btn active" id="nav-btn-profile">Perfil</button>
         <button type="button" onclick="logout()" class="nav-btn logout-btn">Sair</button>
       </nav>
@@ -103,18 +107,9 @@
       </button>
     </section>
 
+    <!-- ABA FEED (Apenas postagens) -->
     <section id="social-feed-section" class="card hidden" aria-label="Feed da comunidade">
-      <div class="stories-section">
-        <div class="stories-header">
-          <span>Perfis da comunidade</span>
-          <span id="stories-count" class="stories-count">0</span>
-        </div>
-        <div id="stories-bar" class="stories-bar" aria-label="Perfis cadastrados"></div>
-      </div>
-
-      <div id="selected-story-card" class="selected-story-card hidden"></div>
-
-      <form id="post-composer" class="post-composer" onsubmit="handleCreatePost(event)">
+      <form id="post-composer" class="post-composer" style="margin-top:0;" onsubmit="handleCreatePost(event)">
         <div class="post-composer-head">
           <strong>Nova postagem no Feed</strong>
           <span id="post-media-badge" class="post-media-badge hidden"></span>
@@ -141,6 +136,46 @@
       <div id="posts-feed-list" class="posts-feed-list" aria-live="polite"></div>
     </section>
 
+    <!-- ABA COMUNIDADE (Perfis, Sugeridos e Amigos) -->
+    <section id="community-section" class="card hidden" aria-label="Comunidade e amigos">
+      <div class="stories-header">
+        <strong style="font-size:16px;color:var(--text);">Comunidade</strong>
+        <span id="community-count" class="stories-count">0</span>
+      </div>
+
+      <div id="community-feedback" class="auth-feedback hidden" role="alert"></div>
+
+      <div class="profile-subtabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" class="subtab-btn active" id="subtab-suggested" onclick="switchCommunitySubtab('suggested')">
+          👥 Sugeridos (<span id="suggested-count">0</span>)
+        </button>
+        <button type="button" role="tab" aria-selected="false" class="subtab-btn" id="subtab-friends" onclick="switchCommunitySubtab('friends')">
+          🤝 Amigos (<span id="friends-count">0</span>)
+        </button>
+      </div>
+
+      <input type="search" id="community-search" placeholder="Buscar jogador por nickname..." autocomplete="off" style="margin-bottom:14px;">
+
+      <div id="community-suggested-panel" class="community-list"></div>
+      <div id="community-friends-panel" class="community-list hidden"></div>
+
+      <div id="selected-story-card" class="selected-story-card hidden"></div>
+    </section>
+
+    <!-- ABA NOTIFICAÇÕES -->
+    <section id="notifications-section" class="card hidden" aria-label="Notificações">
+      <div class="stories-header">
+        <strong style="font-size:16px;color:var(--text);">Notificações</strong>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="nav-btn" onclick="markAllNotificationsRead()">Marcar lidas</button>
+          <button type="button" class="nav-btn logout-btn" onclick="clearAllNotifications()">Limpar</button>
+        </div>
+      </div>
+
+      <div id="notifications-list" class="notifications-list" aria-live="polite"></div>
+    </section>
+
+    <!-- ABA PERFIL -->
     <section id="profile-section" class="card hidden" aria-label="Perfil do jogador">
       <div class="profile-banner">
         <div class="avatar-circle" id="profile-avatar">
@@ -241,6 +276,6 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=22"></script>
+  <script src="script.js?v=25"></script>
 </body>
 </html>
