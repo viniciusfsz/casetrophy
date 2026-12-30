@@ -214,7 +214,7 @@ let outgoingRequestIds = new Set();
 let communitySubtab = "suggested";
 let communitySearchText = "";
 let feedPosts = [];
-let feedFilterMode = "foryou"; // "foryou" | "friends"
+let feedFilterMode = "foryou";
 let postReactions = {};
 let postComments = {};
 let openCommentsPostIds = new Set();
@@ -230,6 +230,15 @@ let isSubmittingGame = false;
 let isSubmittingPost = false;
 let isSyncingAuth = false;
 
+function toggleMobileMenu(forceState) {
+  const nav = document.getElementById("nav-actions");
+  const btn = document.getElementById("mobile-menu-toggle");
+  if (!nav) return;
+  const shouldOpen = typeof forceState === "boolean" ? forceState : !nav.classList.contains("mobile-open");
+  nav.classList.toggle("mobile-open", shouldOpen);
+  if (btn) btn.setAttribute("aria-expanded", String(shouldOpen));
+}
+
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && activeSessionState.user) {
     loadCommunityProfiles();
@@ -242,6 +251,10 @@ document.addEventListener("click", (e) => {
   if (openPickerPostId && !e.target.closest(".reaction-wrapper")) {
     openPickerPostId = null;
     renderPostsFeed();
+  }
+  const nav = document.getElementById("nav-actions");
+  if (nav?.classList.contains("mobile-open") && !e.target.closest("#nav-actions") && !e.target.closest("#mobile-menu-toggle")) {
+    toggleMobileMenu(false);
   }
 });
 
@@ -615,12 +628,15 @@ async function clearAllNotifications() {
 }
 
 function renderNotifications() {
-  const badge = document.getElementById("notif-badge");
   const unreadCount = notifications.filter((n) => !n.isRead).length;
-  if (badge) {
-    badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
-    badge.classList.toggle("hidden", unreadCount === 0);
-  }
+  const badgeText = unreadCount > 99 ? "99+" : String(unreadCount);
+  ["notif-badge", "notif-badge-mobile"].forEach((id) => {
+    const badge = document.getElementById(id);
+    if (badge) {
+      badge.textContent = badgeText;
+      badge.classList.toggle("hidden", unreadCount === 0);
+    }
+  });
 
   const listEl = document.getElementById("notifications-list");
   if (!listEl) return;
@@ -1239,10 +1255,12 @@ async function loadFriendships() {
     return;
   }
   const myKey = String(activeSessionState.mode === "supabase" ? current.id : current.email);
+  const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
+  const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []);
   const sb = getActiveSupabase();
 
   if (activeSessionState.mode === "supabase" && sb) {
-    const [{ data: friendsData }, { data: reqData }] = await Promise.all([
+    const [{ data: friendsData, error: fErr }, { data: reqData, error: rErr }] = await Promise.all([
       sb.from("friendships").select("friend_id").eq("user_id", current.id),
       sb
         .from("friend_requests")
@@ -1251,20 +1269,30 @@ async function loadFriendships() {
         .eq("status", "pending"),
     ]);
 
-    friendIds = new Set((friendsData || []).map((r) => String(r.friend_id)));
-    incomingRequestIds = new Set();
-    outgoingRequestIds = new Set();
-    (reqData || []).forEach((r) => {
-      if (String(r.addressee_id) === String(current.id)) incomingRequestIds.add(String(r.requester_id));
-      if (String(r.requester_id) === String(current.id)) outgoingRequestIds.add(String(r.addressee_id));
-    });
+    if (!fErr && Array.isArray(friendsData)) {
+      friendIds = new Set(friendsData.map((r) => String(r.friend_id)));
+    } else if (localFriends[myKey]) {
+      friendIds = new Set(localFriends[myKey].map(String));
+    }
+
+    if (!rErr && Array.isArray(reqData)) {
+      incomingRequestIds = new Set();
+      outgoingRequestIds = new Set();
+      reqData.forEach((r) => {
+        if (String(r.addressee_id) === String(current.id)) incomingRequestIds.add(String(r.requester_id));
+        if (String(r.requester_id) === String(current.id)) outgoingRequestIds.add(String(r.addressee_id));
+      });
+    } else {
+      localReqs.forEach((r) => {
+        if (r.status !== "pending") return;
+        if (String(r.addresseeId) === myKey) incomingRequestIds.add(String(r.requesterId));
+        if (String(r.requesterId) === myKey) outgoingRequestIds.add(String(r.addresseeId));
+      });
+    }
     return;
   }
 
-  const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
   friendIds = new Set((localFriends[myKey] || []).map(String));
-
-  const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []);
   incomingRequestIds = new Set();
   outgoingRequestIds = new Set();
   localReqs.forEach((r) => {
@@ -1288,7 +1316,14 @@ async function addFriend(targetId) {
   outgoingRequestIds.add(tid);
   renderCommunityPanels();
 
-  let requestId = "";
+  const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []);
+  const localId = `req_${Date.now()}`;
+  if (!localReqs.some((r) => r.status === "pending" && String(r.requesterId) === myKey && String(r.addresseeId) === tid)) {
+    localReqs.push({ id: localId, requesterId: myKey, addresseeId: tid, status: "pending" });
+    writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
+  }
+
+  let requestId = localId;
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
     const { data, error } = await sb
@@ -1299,13 +1334,11 @@ async function addFriend(targetId) {
       )
       .select("id")
       .single();
-    if (!error && data?.id) requestId = String(data.id);
-  } else {
-    const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []);
-    const id = `req_${Date.now()}`;
-    requestId = id;
-    localReqs.push({ id, requesterId: myKey, addresseeId: tid, status: "pending" });
-    writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
+    if (error) {
+      setCommunityFeedback(`Aviso ao salvar pedido no servidor: ${error.message}`, "warn");
+    } else if (data?.id) {
+      requestId = String(data.id);
+    }
   }
 
   await createNotification({
@@ -1326,14 +1359,14 @@ async function cancelFriendRequest(targetId) {
   outgoingRequestIds.delete(tid);
   renderCommunityPanels();
 
+  const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []).filter(
+    (r) => !(String(r.requesterId) === myKey && String(r.addresseeId) === tid)
+  );
+  writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
+
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
     await sb.from("friend_requests").delete().eq("requester_id", current.id).eq("addressee_id", tid);
-  } else {
-    const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []).filter(
-      (r) => !(String(r.requesterId) === myKey && String(r.addresseeId) === tid)
-    );
-    writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
   }
   setCommunityFeedback("Pedido cancelado.", "warn");
 }
@@ -1347,6 +1380,18 @@ async function acceptFriendRequest(requesterId, requestId = "", notifId = "") {
   incomingRequestIds.delete(rid);
   outgoingRequestIds.delete(rid);
   friendIds.add(rid);
+
+  const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []).map((r) =>
+    (requestId && r.id === requestId) || (String(r.requesterId) === rid && String(r.addresseeId) === myKey)
+      ? { ...r, status: "accepted" }
+      : r
+  );
+  writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
+
+  const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
+  localFriends[myKey] = [...new Set([...(localFriends[myKey] || []), rid])];
+  localFriends[rid] = [...new Set([...(localFriends[rid] || []), myKey])];
+  writeLocalJson(STORAGE_FRIENDS_LOCAL_KEY, localFriends);
 
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
@@ -1365,18 +1410,6 @@ async function acceptFriendRequest(requesterId, requestId = "", notifId = "") {
       ),
     ]);
     if (notifId) await sb.from("notifications").update({ is_read: true }).eq("id", notifId);
-  } else {
-    const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []).map((r) =>
-      (requestId && r.id === requestId) || (String(r.requesterId) === rid && String(r.addresseeId) === myKey)
-        ? { ...r, status: "accepted" }
-        : r
-    );
-    writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
-
-    const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
-    localFriends[myKey] = [...new Set([...(localFriends[myKey] || []), rid])];
-    localFriends[rid] = [...new Set([...(localFriends[rid] || []), myKey])];
-    writeLocalJson(STORAGE_FRIENDS_LOCAL_KEY, localFriends);
   }
 
   await createNotification({
@@ -1400,6 +1433,13 @@ async function declineFriendRequest(requesterId, requestId = "", notifId = "") {
 
   incomingRequestIds.delete(rid);
 
+  const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []).map((r) =>
+    (requestId && r.id === requestId) || (String(r.requesterId) === rid && String(r.addresseeId) === myKey)
+      ? { ...r, status: "declined" }
+      : r
+  );
+  writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
+
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
     await sb
@@ -1408,13 +1448,6 @@ async function declineFriendRequest(requesterId, requestId = "", notifId = "") {
       .eq("requester_id", rid)
       .eq("addressee_id", current.id);
     if (notifId) await sb.from("notifications").update({ is_read: true }).eq("id", notifId);
-  } else {
-    const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []).map((r) =>
-      (requestId && r.id === requestId) || (String(r.requesterId) === rid && String(r.addresseeId) === myKey)
-        ? { ...r, status: "declined" }
-        : r
-    );
-    writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
   }
 
   notifications = notifications.map((n) => (n.id === notifId ? { ...n, isRead: true } : n));
@@ -1432,6 +1465,11 @@ async function removeFriend(targetId) {
   renderCommunityPanels();
   renderPostsFeed();
 
+  const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
+  localFriends[myKey] = (localFriends[myKey] || []).filter((id) => String(id) !== tid);
+  localFriends[tid] = (localFriends[tid] || []).filter((id) => String(id) !== myKey);
+  writeLocalJson(STORAGE_FRIENDS_LOCAL_KEY, localFriends);
+
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
     await sb.from("friendships").delete().eq("user_id", current.id).eq("friend_id", tid);
@@ -1440,11 +1478,6 @@ async function removeFriend(targetId) {
       .from("friend_requests")
       .delete()
       .or(`and(requester_id.eq.${current.id},addressee_id.eq.${tid}),and(requester_id.eq.${tid},addressee_id.eq.${current.id})`);
-  } else {
-    const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
-    localFriends[myKey] = (localFriends[myKey] || []).filter((id) => String(id) !== tid);
-    localFriends[tid] = (localFriends[tid] || []).filter((id) => String(id) !== myKey);
-    writeLocalJson(STORAGE_FRIENDS_LOCAL_KEY, localFriends);
   }
   setCommunityFeedback("Amigo removido da sua lista.", "warn");
 }
@@ -1651,6 +1684,7 @@ function switchProfileSection(section) {
 }
 
 function switchTab(tab) {
+  toggleMobileMenu(false);
   setFeedFeedback("");
   setSettingsFeedback("");
   setPostFeedback("");
@@ -1808,6 +1842,9 @@ async function saveProfileSettings(event) {
 }
 
 async function logout() {
+  document.getElementById("mobile-header-actions")?.classList.add("hidden");
+  toggleMobileMenu(false);
+
   const sb = getActiveSupabase();
   if (sb) {
     if (postsChannel) {
@@ -2036,6 +2073,8 @@ function renderAuthenticatedUI() {
     authEl.classList.add("hidden");
     authEl.style.display = "none";
   }
+
+  document.getElementById("mobile-header-actions")?.classList.remove("hidden");
 
   const navEl = document.getElementById("nav-actions");
   if (navEl) {
