@@ -15,6 +15,8 @@ const STORAGE_FRIENDS_LOCAL_KEY = "trophycase_friends_v1";
 const STORAGE_FRIEND_REQUESTS_LOCAL_KEY = "trophycase_friend_requests_v1";
 const STORAGE_NOTIFS_LOCAL_KEY = "trophycase_notifications_v1";
 
+const FEED_PAGE_SIZE = 20;
+
 const EMOJI_PRESETS = ["🏆", "🔥", "🎮", "⭐", "💯", "👏", "😂", "💀", "🚀", "❤️"];
 
 const REACTIONS = [
@@ -214,11 +216,16 @@ let outgoingRequestIds = new Set();
 let communitySubtab = "suggested";
 let communitySearchText = "";
 let feedPosts = [];
+let feedHasMore = false;
+let isLoadingMorePosts = false;
 let feedFilterMode = "foryou";
 let postReactions = {};
 let postComments = {};
 let openCommentsPostIds = new Set();
 let openPickerPostId = null;
+let editingPostId = null;
+let editingCommentId = null;
+let pendingHighlightPostId = null;
 let postsChannel = null;
 let notifications = [];
 let notificationsChannel = null;
@@ -242,15 +249,16 @@ function toggleMobileMenu(forceState) {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && activeSessionState.user) {
     loadCommunityProfiles();
-    loadFeedPosts();
+    loadFeedPosts({ reset: true });
     loadNotifications();
   }
 });
 
 document.addEventListener("click", (e) => {
   if (openPickerPostId && !e.target.closest(".reaction-wrapper")) {
+    const pid = openPickerPostId;
     openPickerPostId = null;
-    renderPostsFeed();
+    patchPostCard(pid);
   }
   const nav = document.getElementById("nav-actions");
   if (nav?.classList.contains("mobile-open") && !e.target.closest("#nav-actions") && !e.target.closest("#mobile-menu-toggle")) {
@@ -464,7 +472,7 @@ function readLocalPosts() {
 }
 function writeLocalPosts(posts) {
   try {
-    localStorage.setItem(STORAGE_POSTS_LOCAL_KEY, JSON.stringify(posts.slice(0, 60)));
+    localStorage.setItem(STORAGE_POSTS_LOCAL_KEY, JSON.stringify(posts.slice(0, 120)));
   } catch {}
 }
 function readLocalJson(key, fallback) {
@@ -478,6 +486,66 @@ function writeLocalJson(key, val) {
   try {
     localStorage.setItem(key, JSON.stringify(val));
   } catch {}
+}
+
+/* ==================== NAVEGAÇÃO CRUZADA (FEED <-> COMUNIDADE) ==================== */
+
+async function openAuthorProfile(authorId) {
+  if (!authorId) return;
+  const tid = String(authorId);
+  if (!communityProfiles.some((p) => p.id === tid)) {
+    await loadCommunityProfiles();
+  }
+  selectedStoryProfileId = null;
+  switchTab("community");
+  await selectStoryProfile(tid);
+  const cardEl = document.getElementById("selected-story-card");
+  cardEl?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function openNotificationTarget(notifId) {
+  const n = notifications.find((item) => String(item.id) === String(notifId));
+  if (!n) return;
+
+  if (!n.isRead) {
+    n.isRead = true;
+    renderNotifications();
+    const sb = getActiveSupabase();
+    if (activeSessionState.mode === "supabase" && sb && activeSessionState.user) {
+      await sb.from("notifications").update({ is_read: true }).eq("id", n.id).eq("user_id", activeSessionState.user.id);
+    } else if (activeSessionState.user) {
+      saveLocalNotifications(activeSessionState.user.email, notifications);
+    }
+  }
+
+  if (n.postId) {
+    pendingHighlightPostId = String(n.postId);
+    switchTab("social");
+    await focusPostInFeed(String(n.postId));
+    return;
+  }
+
+  if (n.actorId) {
+    await openAuthorProfile(n.actorId);
+  }
+}
+
+async function focusPostInFeed(postId) {
+  const pid = String(postId);
+  let el = document.getElementById(`post-card-${pid}`);
+  let guard = 0;
+  while (!el && feedHasMore && guard < 3) {
+    await loadMoreFeedPosts();
+    el = document.getElementById(`post-card-${pid}`);
+    guard += 1;
+  }
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.add("post-highlight");
+  pendingHighlightPostId = null;
+  window.setTimeout(() => {
+    el?.classList.remove("post-highlight");
+  }, 2400);
 }
 
 /* ==================== NOTIFICAÇÕES ==================== */
@@ -535,6 +603,22 @@ async function createNotification({ targetUserId, type, message, postId = "", re
 
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
+    if (type === "reaction" && postId) {
+      const { data: existing } = await sb
+        .from("notifications")
+        .select("id")
+        .eq("user_id", targetUserId)
+        .eq("actor_id", actor.id)
+        .eq("type", "reaction")
+        .eq("post_id", String(postId))
+        .eq("is_read", false)
+        .limit(1);
+      if (existing && existing.length) {
+        await sb.from("notifications").update({ message, created_at: new Date().toISOString() }).eq("id", existing[0].id);
+        return;
+      }
+    }
+
     const { error } = await sb.from("notifications").insert({
       user_id: targetUserId,
       actor_id: actor.id,
@@ -564,6 +648,26 @@ async function createNotification({ targetUserId, type, message, postId = "", re
     createdAt: new Date().toISOString(),
   });
   saveLocalNotifications(targetUserId, targetList);
+}
+
+async function notifyFriendsOfNewPost(postId) {
+  const actor = activeSessionState.user;
+  if (!actor || !friendIds.size) return;
+  const myId = String(activeSessionState.mode === "supabase" ? actor.id : actor.email);
+  const targets = [...friendIds].map(String).filter((id) => id && id !== myId);
+  if (!targets.length) return;
+
+  const message = `${actor.nick || "Um amigo"} fez uma nova postagem no Feed.`;
+  await Promise.allSettled(
+    targets.map((targetUserId) =>
+      createNotification({
+        targetUserId,
+        type: "post",
+        message,
+        postId: String(postId),
+      })
+    )
+  );
 }
 
 function subscribeNotificationsRealtime() {
@@ -654,14 +758,16 @@ function renderNotifications() {
           ? "👋"
           : n.type === "friend_accepted"
             ? "🤝"
-            : n.type === "comment"
-              ? "💬"
-              : "👍";
+            : n.type === "post"
+              ? "📰"
+              : n.type === "comment"
+                ? "💬"
+                : "👍";
       const showFriendActions = n.type === "friend_request" && n.actorId && !friendIds.has(n.actorId);
 
       return `
         <div class="notif-item ${n.isRead ? "" : "unread"}">
-          <div class="notif-main">
+          <div class="notif-main" style="cursor:pointer;" onclick="openNotificationTarget('${escapeAttr(n.id)}')">
             <img src="${escapeAttr(preset.src)}" alt="${escapeAttr(n.actorNick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
             <div class="notif-text">
               <strong>${icon} ${escapeHtml(n.message)}</strong>
@@ -676,8 +782,10 @@ function renderNotifications() {
               <button type="button" class="nav-btn logout-btn" onclick="declineFriendRequest('${escapeAttr(n.actorId)}', '${escapeAttr(n.requestId)}', '${escapeAttr(n.id)}')">Recusar</button>
             `
                 : n.postId
-                  ? `<button type="button" class="nav-btn" onclick="switchTab('social')">Ver feed</button>`
-                  : ""
+                  ? `<button type="button" class="nav-btn" onclick="openNotificationTarget('${escapeAttr(n.id)}')">Ver post</button>`
+                  : n.actorId
+                    ? `<button type="button" class="nav-btn" onclick="openNotificationTarget('${escapeAttr(n.id)}')">Ver perfil</button>`
+                    : ""
             }
           </div>
         </div>
@@ -699,13 +807,16 @@ async function uploadPostMediaToSupabase(file, userId) {
   return data?.publicUrl || null;
 }
 
-async function loadPostInteractions() {
+async function loadPostInteractions(targetPostIds = null) {
   const sb = getActiveSupabase();
+  const postIds = Array.isArray(targetPostIds) ? targetPostIds : feedPosts.map((p) => p.id);
+
   if (activeSessionState.mode === "supabase" && sb) {
-    const postIds = feedPosts.map((p) => p.id);
     if (!postIds.length) {
-      postReactions = {};
-      postComments = {};
+      if (!targetPostIds) {
+        postReactions = {};
+        postComments = {};
+      }
       return;
     }
 
@@ -718,15 +829,19 @@ async function loadPostInteractions() {
         .order("created_at", { ascending: true }),
     ]);
 
-    const rxMap = {};
+    const rxMap = targetPostIds ? { ...postReactions } : {};
+    const cmMap = targetPostIds ? { ...postComments } : {};
+    postIds.forEach((pid) => {
+      rxMap[String(pid)] = [];
+      cmMap[String(pid)] = [];
+    });
+
     (rxData || []).forEach((r) => {
       const pid = String(r.post_id);
       if (!rxMap[pid]) rxMap[pid] = [];
       rxMap[pid].push({ userId: String(r.user_id), reaction: r.reaction });
     });
-    postReactions = rxMap;
 
-    const cmMap = {};
     (cmData || []).forEach((c) => {
       const pid = String(c.post_id);
       if (!cmMap[pid]) cmMap[pid] = [];
@@ -739,6 +854,8 @@ async function loadPostInteractions() {
         createdAt: c.created_at || "",
       });
     });
+
+    postReactions = rxMap;
     postComments = cmMap;
     return;
   }
@@ -747,17 +864,29 @@ async function loadPostInteractions() {
   postComments = readLocalJson(STORAGE_COMMENTS_LOCAL_KEY, {});
 }
 
-async function loadFeedPosts() {
+function updateFeedPaginationUI() {
+  const box = document.getElementById("feed-pagination-box");
+  const btn = document.getElementById("btn-load-more-posts");
+  if (!box || !btn) return;
+  const show = activeSessionState.mode === "supabase" && feedHasMore;
+  box.classList.toggle("hidden", !show);
+  btn.disabled = isLoadingMorePosts;
+  btn.textContent = isLoadingMorePosts ? "Carregando..." : "Carregar mais postagens";
+}
+
+async function loadFeedPosts({ reset = true } = {}) {
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
+    const from = reset ? 0 : feedPosts.length;
+    const to = from + FEED_PAGE_SIZE - 1;
     const { data, error } = await sb
       .from("posts")
       .select("id, author_id, author_nick, author_badge, content, media_url, media_type, created_at")
       .order("created_at", { ascending: false })
-      .limit(50);
+      .range(from, to);
 
     if (!error && Array.isArray(data)) {
-      feedPosts = data.map((p) => ({
+      const mapped = data.map((p) => ({
         id: String(p.id),
         userId: String(p.author_id || ""),
         authorNick: p.author_nick || "Jogador",
@@ -767,14 +896,42 @@ async function loadFeedPosts() {
         mediaType: p.media_type || "",
         createdAt: p.created_at || "",
       }));
-      await loadPostInteractions();
-      renderPostsFeed();
+
+      feedHasMore = data.length === FEED_PAGE_SIZE;
+
+      if (reset) {
+        feedPosts = mapped;
+        await loadPostInteractions();
+        renderPostsFeed();
+      } else {
+        const existingIds = new Set(feedPosts.map((p) => p.id));
+        const added = mapped.filter((p) => !existingIds.has(p.id));
+        feedPosts = [...feedPosts, ...added];
+        await loadPostInteractions(added.map((p) => p.id));
+        renderPostsFeed();
+      }
+      updateFeedPaginationUI();
       return;
     }
   }
+
   feedPosts = readLocalPosts();
+  feedHasMore = false;
   await loadPostInteractions();
   renderPostsFeed();
+  updateFeedPaginationUI();
+}
+
+async function loadMoreFeedPosts() {
+  if (isLoadingMorePosts || !feedHasMore) return;
+  isLoadingMorePosts = true;
+  updateFeedPaginationUI();
+  try {
+    await loadFeedPosts({ reset: false });
+  } finally {
+    isLoadingMorePosts = false;
+    updateFeedPaginationUI();
+  }
 }
 
 function subscribePostsRealtime() {
@@ -782,13 +939,15 @@ function subscribePostsRealtime() {
   if (!sb || postsChannel) return;
   postsChannel = sb
     .channel("public:posts")
-    .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, () => loadFeedPosts())
-    .on("postgres_changes", { event: "*", schema: "public", table: "post_reactions" }, () =>
-      loadPostInteractions().then(renderPostsFeed)
-    )
-    .on("postgres_changes", { event: "*", schema: "public", table: "post_comments" }, () =>
-      loadPostInteractions().then(renderPostsFeed)
-    )
+    .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, () => loadFeedPosts({ reset: true }))
+    .on("postgres_changes", { event: "*", schema: "public", table: "post_reactions" }, (payload) => {
+      const pid = payload?.new?.post_id || payload?.old?.post_id;
+      loadPostInteractions(pid ? [pid] : null).then(() => (pid ? patchPostCard(pid) : renderPostsFeed()));
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "post_comments" }, (payload) => {
+      const pid = payload?.new?.post_id || payload?.old?.post_id;
+      loadPostInteractions(pid ? [pid] : null).then(() => (pid ? patchPostCard(pid) : renderPostsFeed()));
+    })
     .subscribe();
 }
 
@@ -810,6 +969,7 @@ async function handleCreatePost(event) {
     const user = activeSessionState.user;
     let mediaUrl = "";
     const mediaType = pendingPostMedia.type || "";
+    let createdPostId = "";
 
     const sb = getActiveSupabase();
     if (activeSessionState.mode === "supabase" && sb) {
@@ -840,6 +1000,7 @@ async function handleCreatePost(event) {
         mediaType: data.media_type || "",
         createdAt: data.created_at || new Date().toISOString(),
       };
+      createdPostId = created.id;
       feedPosts = [created, ...feedPosts.filter((p) => p.id !== created.id)];
     } else {
       if (pendingPostMedia.file) {
@@ -860,9 +1021,12 @@ async function handleCreatePost(event) {
         mediaType,
         createdAt: new Date().toISOString(),
       };
+      createdPostId = created.id;
       feedPosts = [created, ...feedPosts];
       writeLocalPosts(feedPosts);
     }
+
+    await notifyFriendsOfNewPost(createdPostId);
 
     document.getElementById("post-content").value = "";
     clearPostMedia();
@@ -874,6 +1038,44 @@ async function handleCreatePost(event) {
     isSubmittingPost = false;
     if (submitBtn) submitBtn.disabled = false;
   }
+}
+
+function startEditPost(postId) {
+  editingPostId = String(postId);
+  patchPostCard(postId);
+  const ta = document.getElementById(`edit-post-textarea-${escapeAttr(String(postId))}`);
+  ta?.focus();
+}
+
+function cancelEditPost(postId) {
+  editingPostId = null;
+  patchPostCard(postId);
+}
+
+async function saveEditPost(postId) {
+  const pid = String(postId);
+  const ta = document.getElementById(`edit-post-textarea-${pid}`);
+  const nextContent = (ta?.value || "").trim();
+  const target = feedPosts.find((p) => String(p.id) === pid);
+  if (!target || !activeSessionState.user) return;
+  if (!nextContent && !target.mediaUrl) {
+    return setPostFeedback("A postagem precisa ter texto ou mídia.", "warn");
+  }
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { error } = await sb.from("posts").update({ content: nextContent }).eq("id", postId).eq("author_id", activeSessionState.user.id);
+    if (error) return setPostFeedback(error.message, "error");
+  } else {
+    writeLocalPosts(
+      feedPosts.map((p) => (String(p.id) === pid ? { ...p, content: nextContent } : p))
+    );
+  }
+
+  target.content = nextContent;
+  editingPostId = null;
+  patchPostCard(pid);
+  setPostFeedback("Postagem atualizada!", "warn");
 }
 
 async function deletePost(postId) {
@@ -890,12 +1092,14 @@ async function deletePost(postId) {
   feedPosts = feedPosts.filter((p) => String(p.id) !== String(postId));
   delete postReactions[String(postId)];
   delete postComments[String(postId)];
+  if (editingPostId === String(postId)) editingPostId = null;
   renderPostsFeed();
 }
 
 function toggleReactionPicker(postId) {
-  openPickerPostId = openPickerPostId === String(postId) ? null : String(postId);
-  renderPostsFeed();
+  const pid = String(postId);
+  openPickerPostId = openPickerPostId === pid ? null : pid;
+  patchPostCard(pid);
 }
 
 async function setPostReaction(postId, reactionKey) {
@@ -914,7 +1118,7 @@ async function setPostReaction(postId, reactionKey) {
   else list.push({ userId: myId, reaction: reactionKey });
 
   postReactions[pid] = list;
-  renderPostsFeed();
+  patchPostCard(pid);
 
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
@@ -946,7 +1150,7 @@ function toggleCommentsBox(postId) {
   const pid = String(postId);
   if (openCommentsPostIds.has(pid)) openCommentsPostIds.delete(pid);
   else openCommentsPostIds.add(pid);
-  renderPostsFeed();
+  patchPostCard(pid);
 }
 
 async function handleCreateComment(event, postId) {
@@ -1007,7 +1211,46 @@ async function handleCreateComment(event, postId) {
   }
 
   openCommentsPostIds.add(pid);
-  renderPostsFeed();
+  patchPostCard(pid);
+}
+
+function startEditComment(postId, commentId) {
+  editingCommentId = String(commentId);
+  patchPostCard(postId);
+  const inp = document.getElementById(`edit-comment-input-${escapeAttr(String(commentId))}`);
+  inp?.focus();
+}
+
+function cancelEditComment(postId) {
+  editingCommentId = null;
+  patchPostCard(postId);
+}
+
+async function saveEditComment(postId, commentId) {
+  const pid = String(postId);
+  const cid = String(commentId);
+  const inp = document.getElementById(`edit-comment-input-${cid}`);
+  const nextContent = (inp?.value || "").trim();
+  if (!nextContent) return;
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb && activeSessionState.user) {
+    const { error } = await sb
+      .from("post_comments")
+      .update({ content: nextContent })
+      .eq("id", commentId)
+      .eq("author_id", activeSessionState.user.id);
+    if (error) return setPostFeedback(error.message, "error");
+  }
+
+  postComments[pid] = (postComments[pid] || []).map((c) =>
+    String(c.id) === cid ? { ...c, content: nextContent } : c
+  );
+  if (activeSessionState.mode !== "supabase") {
+    writeLocalJson(STORAGE_COMMENTS_LOCAL_KEY, postComments);
+  }
+  editingCommentId = null;
+  patchPostCard(pid);
 }
 
 async function deleteComment(postId, commentId) {
@@ -1022,7 +1265,8 @@ async function deleteComment(postId, commentId) {
   if (activeSessionState.mode !== "supabase") {
     writeLocalJson(STORAGE_COMMENTS_LOCAL_KEY, postComments);
   }
-  renderPostsFeed();
+  if (editingCommentId === cid) editingCommentId = null;
+  patchPostCard(pid);
 }
 
 function switchFeedFilter(mode) {
@@ -1037,6 +1281,192 @@ function switchFeedFilter(mode) {
   btnForYou?.setAttribute("aria-selected", String(feedFilterMode === "foryou"));
 
   renderPostsFeed();
+}
+
+function buildPostCardHtml(p, currentUser, myId) {
+  const pid = String(p.id);
+  const preset = AVATAR_MAP[p.authorBadge] || AVATAR_PRESETS[0];
+  const isOwner =
+    currentUser &&
+    (String(p.userId) === String(currentUser.id) || String(p.userId) === String(currentUser.email));
+
+  let mediaHtml = "";
+  if (p.mediaUrl) {
+    mediaHtml =
+      p.mediaType === "video"
+        ? `<div class="post-media-box"><video src="${escapeAttr(p.mediaUrl)}" controls playsinline preload="metadata"></video></div>`
+        : `<div class="post-media-box"><img src="${escapeAttr(p.mediaUrl)}" alt="Mídia da postagem" loading="lazy"></div>`;
+  }
+
+  const isEditingPost = editingPostId === pid;
+  const bodyHtml = isEditingPost
+    ? `
+      <div class="post-edit-box">
+        <textarea id="edit-post-textarea-${escapeAttr(pid)}" rows="3" maxlength="600">${escapeHtml(p.content || "")}</textarea>
+        <div class="post-edit-actions">
+          <button type="button" class="nav-btn" onclick="cancelEditPost('${escapeAttr(pid)}')">Cancelar</button>
+          <button type="button" class="cta-btn comment-send-btn" onclick="saveEditPost('${escapeAttr(pid)}')">Salvar</button>
+        </div>
+      </div>
+    `
+    : p.content
+      ? `<p class="post-text">${escapeHtml(p.content)}</p>`
+      : "";
+
+  const reactions = postReactions[pid] || [];
+  const myReactionObj = reactions.find((r) => String(r.userId) === myId);
+  const myReaction = myReactionObj ? REACTION_MAP[myReactionObj.reaction] : null;
+  const uniqueEmojis = [...new Set(reactions.map((r) => REACTION_MAP[r.reaction]?.emoji).filter(Boolean))].slice(0, 3);
+
+  const comments = postComments[pid] || [];
+  const commentsOpen = openCommentsPostIds.has(pid);
+
+  const pickerHtml = REACTIONS.map(
+    (r) =>
+      `<button type="button" class="reaction-option" title="${escapeAttr(r.label)}" onclick="setPostReaction('${escapeAttr(pid)}', '${r.key}')">${r.emoji}</button>`
+  ).join("");
+
+  const commentsListHtml = comments.length
+    ? comments
+        .map((c) => {
+          const cid = String(c.id);
+          const cp = AVATAR_MAP[c.authorBadge] || AVATAR_PRESETS[0];
+          const isCommentOwner = currentUser && String(c.authorId) === myId;
+          const canDel = currentUser && (isCommentOwner || isOwner);
+          const isEditingComment = editingCommentId === cid;
+
+          return `
+            <div class="comment-item">
+              <img class="comment-avatar" src="${escapeAttr(cp.src)}" alt="${escapeAttr(c.authorNick)}" data-fb="${escapeAttr(cp.fallback)}" onclick="openAuthorProfile('${escapeAttr(c.authorId)}')" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
+              <div class="comment-bubble">
+                <div class="comment-head">
+                  <strong onclick="openAuthorProfile('${escapeAttr(c.authorId)}')">${escapeHtml(c.authorNick)}</strong>
+                  <span>
+                    ${escapeHtml(formatPostDate(c.createdAt))}
+                    ${isCommentOwner ? ` • <button type="button" class="comment-edit-btn" onclick="startEditComment('${escapeAttr(pid)}', '${escapeAttr(cid)}')">Editar</button>` : ""}
+                    ${canDel ? ` • <button type="button" class="comment-del-btn" onclick="deleteComment('${escapeAttr(pid)}', '${escapeAttr(cid)}')">Excluir</button>` : ""}
+                  </span>
+                </div>
+                ${
+                  isEditingComment
+                    ? `
+                  <input type="text" id="edit-comment-input-${escapeAttr(cid)}" class="comment-edit-input" maxlength="400" value="${escapeAttr(c.content)}">
+                  <div class="comment-edit-actions">
+                    <button type="button" class="nav-btn" onclick="cancelEditComment('${escapeAttr(pid)}')">Cancelar</button>
+                    <button type="button" class="cta-btn comment-send-btn" onclick="saveEditComment('${escapeAttr(pid)}', '${escapeAttr(cid)}')">Salvar</button>
+                  </div>
+                `
+                    : `<p class="comment-text">${escapeHtml(c.content)}</p>`
+                }
+              </div>
+            </div>
+          `;
+        })
+        .join("")
+    : `<span style="font-size:12px;color:var(--muted);">Nenhum comentário ainda.</span>`;
+
+  return `
+    <article class="post-card" id="post-card-${escapeAttr(pid)}">
+      <div class="post-card-header">
+        <div class="post-author clickable" onclick="openAuthorProfile('${escapeAttr(p.userId)}')" title="Ver perfil de ${escapeAttr(p.authorNick)}">
+          <img src="${escapeAttr(preset.src)}" alt="${escapeAttr(p.authorNick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
+          <div>
+            <strong>${escapeHtml(p.authorNick)}</strong>
+            <span>${escapeHtml(formatPostDate(p.createdAt))}</span>
+          </div>
+        </div>
+        ${
+          isOwner
+            ? `
+          <div class="post-header-actions">
+            <button type="button" class="nav-btn" onclick="startEditPost('${escapeAttr(pid)}')">Editar</button>
+            <button type="button" class="nav-btn logout-btn" onclick="deletePost('${escapeAttr(pid)}')">Excluir</button>
+          </div>
+        `
+            : ""
+        }
+      </div>
+
+      ${bodyHtml}
+      ${mediaHtml}
+
+      ${
+        reactions.length || comments.length
+          ? `
+        <div class="post-stats-bar">
+          <div class="post-stats-reactions">
+            ${uniqueEmojis.length ? `<span class="post-reaction-bubbles">${uniqueEmojis.join("")}</span><span>${reactions.length}</span>` : ""}
+          </div>
+          <span>${comments.length ? `${comments.length} ${comments.length === 1 ? "comentário" : "comentários"}` : ""}</span>
+        </div>
+      `
+          : ""
+      }
+
+      <div class="post-action-bar">
+        <div class="reaction-wrapper ${openPickerPostId === pid ? "open" : ""}">
+          <div class="reaction-picker">${pickerHtml}</div>
+          <button type="button"
+            class="post-action-btn ${myReaction ? `reacted-${myReaction.key}` : ""}"
+            onclick="toggleReactionPicker('${escapeAttr(pid)}')">
+            <span>${myReaction ? myReaction.emoji : "👍"}</span>
+            <span>${myReaction ? myReaction.label : "Curtir"}</span>
+          </button>
+        </div>
+        <button type="button" class="post-action-btn" onclick="toggleCommentsBox('${escapeAttr(pid)}')">
+          <span>💬</span>
+          <span>Comentar</span>
+        </button>
+      </div>
+
+      ${
+        commentsOpen
+          ? `
+        <div class="post-comments-box">
+          <div class="comments-list">${commentsListHtml}</div>
+          <form class="comment-form" onsubmit="handleCreateComment(event, '${escapeAttr(pid)}')">
+            <input type="text" id="comment-input-${escapeAttr(pid)}" maxlength="400" placeholder="Escreva um comentário..." required>
+            <button type="submit" class="cta-btn comment-send-btn">Enviar</button>
+          </form>
+        </div>
+      `
+          : ""
+      }
+    </article>
+  `;
+}
+
+function patchPostCard(postId) {
+  const pid = String(postId);
+  const card = document.getElementById(`post-card-${pid}`);
+  const post = feedPosts.find((p) => String(p.id) === pid);
+  if (!card || !post) {
+    renderPostsFeed();
+    return;
+  }
+
+  const currentUser = activeSessionState.user;
+  const myId = currentUser
+    ? String(activeSessionState.mode === "supabase" ? currentUser.id : currentUser.email || currentUser.id)
+    : "";
+
+  const commentInput = document.getElementById(`comment-input-${pid}`);
+  const hadCommentFocus = document.activeElement === commentInput;
+  const draftComment = commentInput?.value || "";
+
+  const temp = document.createElement("div");
+  temp.innerHTML = buildPostCardHtml(post, currentUser, myId);
+  const nextCard = temp.firstElementChild;
+  if (nextCard) {
+    card.replaceWith(nextCard);
+    if (hadCommentFocus) {
+      const nextInput = document.getElementById(`comment-input-${pid}`);
+      if (nextInput) {
+        nextInput.value = draftComment;
+        nextInput.focus();
+      }
+    }
+  }
 }
 
 function renderPostsFeed() {
@@ -1062,124 +1492,18 @@ function renderPostsFeed() {
         ? "Nenhuma publicação dos seus amigos ainda. Envie pedidos de amizade na aba Comunidade!"
         : "Nenhuma postagem ainda. Seja o primeiro a publicar!";
     list.innerHTML = `<div class="feed-item"><span>${emptyMsg}</span></div>`;
+    updateFeedPaginationUI();
     return;
   }
 
-  list.innerHTML = visiblePosts
-    .map((p) => {
-      const pid = String(p.id);
-      const preset = AVATAR_MAP[p.authorBadge] || AVATAR_PRESETS[0];
-      const isOwner =
-        currentUser &&
-        (String(p.userId) === String(currentUser.id) || String(p.userId) === String(currentUser.email));
+  list.innerHTML = visiblePosts.map((p) => buildPostCardHtml(p, currentUser, myId)).join("");
+  updateFeedPaginationUI();
 
-      let mediaHtml = "";
-      if (p.mediaUrl) {
-        mediaHtml =
-          p.mediaType === "video"
-            ? `<div class="post-media-box"><video src="${escapeAttr(p.mediaUrl)}" controls playsinline preload="metadata"></video></div>`
-            : `<div class="post-media-box"><img src="${escapeAttr(p.mediaUrl)}" alt="Mídia da postagem" loading="lazy"></div>`;
-      }
-
-      const reactions = postReactions[pid] || [];
-      const myReactionObj = reactions.find((r) => String(r.userId) === myId);
-      const myReaction = myReactionObj ? REACTION_MAP[myReactionObj.reaction] : null;
-      const uniqueEmojis = [...new Set(reactions.map((r) => REACTION_MAP[r.reaction]?.emoji).filter(Boolean))].slice(0, 3);
-
-      const comments = postComments[pid] || [];
-      const commentsOpen = openCommentsPostIds.has(pid);
-
-      const pickerHtml = REACTIONS.map(
-        (r) =>
-          `<button type="button" class="reaction-option" title="${escapeAttr(r.label)}" onclick="setPostReaction('${escapeAttr(pid)}', '${r.key}')">${r.emoji}</button>`
-      ).join("");
-
-      const commentsListHtml = comments.length
-        ? comments
-            .map((c) => {
-              const cp = AVATAR_MAP[c.authorBadge] || AVATAR_PRESETS[0];
-              const canDel = currentUser && (String(c.authorId) === myId || isOwner);
-              return `
-                <div class="comment-item">
-                  <img class="comment-avatar" src="${escapeAttr(cp.src)}" alt="${escapeAttr(c.authorNick)}" data-fb="${escapeAttr(cp.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
-                  <div class="comment-bubble">
-                    <div class="comment-head">
-                      <strong>${escapeHtml(c.authorNick)}</strong>
-                      <span>
-                        ${escapeHtml(formatPostDate(c.createdAt))}
-                        ${canDel ? ` • <button type="button" class="comment-del-btn" onclick="deleteComment('${escapeAttr(pid)}', '${escapeAttr(String(c.id))}')">Excluir</button>` : ""}
-                      </span>
-                    </div>
-                    <p class="comment-text">${escapeHtml(c.content)}</p>
-                  </div>
-                </div>
-              `;
-            })
-            .join("")
-        : `<span style="font-size:12px;color:var(--muted);">Nenhum comentário ainda.</span>`;
-
-      return `
-        <article class="post-card">
-          <div class="post-card-header">
-            <div class="post-author">
-              <img src="${escapeAttr(preset.src)}" alt="${escapeAttr(p.authorNick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
-              <div>
-                <strong>${escapeHtml(p.authorNick)}</strong>
-                <span>${escapeHtml(formatPostDate(p.createdAt))}</span>
-              </div>
-            </div>
-            ${isOwner ? `<button type="button" class="nav-btn logout-btn" onclick="deletePost('${escapeAttr(pid)}')">Excluir</button>` : ""}
-          </div>
-
-          ${p.content ? `<p class="post-text">${escapeHtml(p.content)}</p>` : ""}
-          ${mediaHtml}
-
-          ${
-            reactions.length || comments.length
-              ? `
-            <div class="post-stats-bar">
-              <div class="post-stats-reactions">
-                ${uniqueEmojis.length ? `<span class="post-reaction-bubbles">${uniqueEmojis.join("")}</span><span>${reactions.length}</span>` : ""}
-              </div>
-              <span>${comments.length ? `${comments.length} ${comments.length === 1 ? "comentário" : "comentários"}` : ""}</span>
-            </div>
-          `
-              : ""
-          }
-
-          <div class="post-action-bar">
-            <div class="reaction-wrapper ${openPickerPostId === pid ? "open" : ""}">
-              <div class="reaction-picker">${pickerHtml}</div>
-              <button type="button"
-                class="post-action-btn ${myReaction ? `reacted-${myReaction.key}` : ""}"
-                onclick="toggleReactionPicker('${escapeAttr(pid)}')">
-                <span>${myReaction ? myReaction.emoji : "👍"}</span>
-                <span>${myReaction ? myReaction.label : "Curtir"}</span>
-              </button>
-            </div>
-            <button type="button" class="post-action-btn" onclick="toggleCommentsBox('${escapeAttr(pid)}')">
-              <span>💬</span>
-              <span>Comentar</span>
-            </button>
-          </div>
-
-          ${
-            commentsOpen
-              ? `
-            <div class="post-comments-box">
-              <div class="comments-list">${commentsListHtml}</div>
-              <form class="comment-form" onsubmit="handleCreateComment(event, '${escapeAttr(pid)}')">
-                <input type="text" id="comment-input-${escapeAttr(pid)}" maxlength="400" placeholder="Escreva um comentário..." required>
-                <button type="submit" class="cta-btn comment-send-btn">Enviar</button>
-              </form>
-            </div>
-          `
-              : ""
-          }
-        </article>
-      `;
-    })
-    .join("");
+  if (pendingHighlightPostId) {
+    const targetId = pendingHighlightPostId;
+    pendingHighlightPostId = null;
+    window.requestAnimationFrame(() => focusPostInFeed(targetId));
+  }
 }
 
 function selectAvatarPreset(key, prefix = "reg") {
@@ -1360,7 +1684,10 @@ async function cancelFriendRequest(targetId) {
 
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
-    await sb.from("friend_requests").delete().eq("requester_id", current.id).eq("addressee_id", tid);
+    const { error: rpcErr } = await sb.rpc("rpc_cancel_friend_request", { p_addressee_id: tid });
+    if (rpcErr) {
+      await sb.from("friend_requests").delete().eq("requester_id", current.id).eq("addressee_id", tid);
+    }
   }
   setCommunityFeedback("Pedido cancelado.", "warn");
 }
@@ -1428,11 +1755,14 @@ async function declineFriendRequest(requesterId, requestId = "", notifId = "") {
 
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
-    await sb
-      .from("friend_requests")
-      .update({ status: "declined", updated_at: new Date().toISOString() })
-      .eq("requester_id", rid)
-      .eq("addressee_id", current.id);
+    const { error: rpcErr } = await sb.rpc("rpc_decline_friend_request", { p_requester_id: rid });
+    if (rpcErr) {
+      await sb
+        .from("friend_requests")
+        .update({ status: "declined", updated_at: new Date().toISOString() })
+        .eq("requester_id", rid)
+        .eq("addressee_id", current.id);
+    }
     if (notifId) await sb.from("notifications").update({ is_read: true }).eq("id", notifId);
   }
 
@@ -1468,11 +1798,24 @@ async function removeFriend(targetId) {
 }
 
 function switchCommunitySubtab(subtab) {
+  selectedStoryProfileId = null;
   communitySubtab = subtab === "friends" ? "friends" : "suggested";
   document.getElementById("subtab-suggested")?.classList.toggle("active", communitySubtab === "suggested");
   document.getElementById("subtab-friends")?.classList.toggle("active", communitySubtab === "friends");
   document.getElementById("community-suggested-panel")?.classList.toggle("hidden", communitySubtab !== "suggested");
   document.getElementById("community-friends-panel")?.classList.toggle("hidden", communitySubtab !== "friends");
+  syncCommunityDirectoryVisibility();
+}
+
+function syncCommunityDirectoryVisibility() {
+  const directoryEl = document.getElementById("community-directory-view");
+  const cardEl = document.getElementById("selected-story-card");
+  const hasProfile = Boolean(selectedStoryProfileId);
+  directoryEl?.classList.toggle("hidden", hasProfile);
+  if (!hasProfile && cardEl) {
+    cardEl.classList.add("hidden");
+    cardEl.innerHTML = "";
+  }
 }
 
 async function loadCommunityProfiles() {
@@ -1513,7 +1856,6 @@ async function loadCommunityProfiles() {
 function renderCommunityPanels() {
   const suggestedEl = document.getElementById("community-suggested-panel");
   const friendsEl = document.getElementById("community-friends-panel");
-  const cardEl = document.getElementById("selected-story-card");
   if (!suggestedEl || !friendsEl) return;
 
   const q = communitySearchText.trim().toLowerCase();
@@ -1573,10 +1915,7 @@ function renderCommunityPanels() {
     ? friendsList.map((p) => buildCard(p, true)).join("")
     : `<div class="feed-item"><span>Você ainda não adicionou amigos. Veja a aba Sugeridos!</span></div>`;
 
-  if (cardEl && !selectedStoryProfileId) {
-    cardEl.classList.add("hidden");
-    cardEl.innerHTML = "";
-  }
+  syncCommunityDirectoryVisibility();
 }
 
 async function selectStoryProfile(id) {
@@ -1586,9 +1925,15 @@ async function selectStoryProfile(id) {
     return;
   }
   selectedStoryProfileId = id;
+  syncCommunityDirectoryVisibility();
+
   const cardEl = document.getElementById("selected-story-card");
   const selected = communityProfiles.find((p) => p.id === id);
-  if (!cardEl || !selected) return;
+  if (!cardEl || !selected) {
+    selectedStoryProfileId = null;
+    syncCommunityDirectoryVisibility();
+    return;
+  }
 
   let friendGames = [];
   const sb = getActiveSupabase();
@@ -1644,7 +1989,7 @@ async function selectStoryProfile(id) {
     : `<span style="font-size:12px;color:var(--muted);">Nenhum jogo zerado ainda.</span>`;
 
   cardEl.classList.remove("hidden");
-  cardEl.innerHTML = `<div style="width:100%;display:flex;flex-direction:column;gap:14px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;"><div class="selected-story-info"><img src="${escapeAttr(src)}" alt="${escapeAttr(selected.nick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}"><div><strong>${escapeHtml(selected.nick)}</strong><span>${escapeHtml(selected.platform || preset.label)}</span></div></div><button type="button" class="nav-btn" onclick="selectStoryProfile('${escapeAttr(selected.id)}')">Fechar</button></div><div class="stats-row" style="margin-bottom:0;"><div class="stat-card"><span class="stat-val">${completed.length}</span><span class="stat-label">Zerados</span></div><div class="stat-card"><span class="stat-val">${avg}</span><span class="stat-label">Nota Média</span></div><div class="stat-card"><span class="stat-val">${platinas}</span><span class="stat-label">Platinas</span></div></div><div><strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">⭐ Favoritos</strong><div class="covers-grid">${favHtml}</div></div><div><strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">✅ Zerados</strong><div class="covers-grid">${compHtml}</div></div></div>`;
+  cardEl.innerHTML = `<div style="width:100%;display:flex;flex-direction:column;gap:14px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div class="selected-story-info"><img src="${escapeAttr(src)}" alt="${escapeAttr(selected.nick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}"><div><strong>${escapeHtml(selected.nick)}</strong><span>${escapeHtml(selected.platform || preset.label)}</span></div></div><button type="button" class="nav-btn" onclick="selectStoryProfile('${escapeAttr(selected.id)}')">← Voltar para Comunidade</button></div><div class="stats-row" style="margin-bottom:0;"><div class="stat-card"><span class="stat-val">${completed.length}</span><span class="stat-label">Zerados</span></div><div class="stat-card"><span class="stat-val">${avg}</span><span class="stat-label">Nota Média</span></div><div class="stat-card"><span class="stat-val">${platinas}</span><span class="stat-label">Platinas</span></div></div><div><strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">⭐ Favoritos</strong><div class="covers-grid">${favHtml}</div></div><div><strong style="font-size:13px;color:var(--accent);display:block;margin-bottom:8px;">✅ Zerados</strong><div class="covers-grid">${compHtml}</div></div></div>`;
 }
 
 function toggleAuth(mode) {
@@ -1699,11 +2044,14 @@ function switchTab(tab) {
     switchProfileSection(savedSection);
   }
   if (validTab === "community") {
+    selectedStoryProfileId = null;
+    syncCommunityDirectoryVisibility();
     loadCommunityProfiles();
   }
   if (validTab === "social") {
     loadFriendships().then(() => renderPostsFeed());
-    loadFeedPosts();
+    if (!feedPosts.length) loadFeedPosts({ reset: true });
+    else renderPostsFeed();
     subscribePostsRealtime();
   }
   if (validTab === "notifications") {
@@ -1858,10 +2206,15 @@ async function logout() {
   incomingRequestIds = new Set();
   outgoingRequestIds = new Set();
   feedPosts = [];
+  feedHasMore = false;
+  editingPostId = null;
+  editingCommentId = null;
+  pendingHighlightPostId = null;
   postReactions = {};
   postComments = {};
   notifications = [];
   selectedStoryProfileId = null;
+  syncCommunityDirectoryVisibility();
   ["nav-actions", "social-feed-section", "community-section", "notifications-section", "profile-section"].forEach((id) =>
     document.getElementById(id)?.classList.add("hidden")
   );
@@ -2069,7 +2422,7 @@ function renderAuthenticatedUI() {
 
   renderProfileAndFeed();
   loadCommunityProfiles();
-  loadFeedPosts();
+  loadFeedPosts({ reset: true });
   subscribePostsRealtime();
   loadNotifications();
   subscribeNotificationsRealtime();

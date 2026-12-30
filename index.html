@@ -30,7 +30,7 @@
     })();
   </script>
 
-  <link rel="stylesheet" href="style.css?v=27">
+  <link rel="stylesheet" href="style.css?v=29">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -176,30 +176,38 @@
       </form>
 
       <div id="posts-feed-list" class="posts-feed-list" aria-live="polite"></div>
+
+      <div id="feed-pagination-box" class="feed-pagination-box hidden">
+        <button type="button" id="btn-load-more-posts" class="nav-btn" onclick="loadMoreFeedPosts()">
+          Carregar mais postagens
+        </button>
+      </div>
     </section>
 
     <!-- ABA COMUNIDADE (Perfis, Sugeridos e Amigos) -->
     <section id="community-section" class="card hidden" aria-label="Comunidade e amigos">
-      <div class="stories-header">
-        <strong style="font-size:16px;color:var(--text);">Comunidade</strong>
-        <span id="community-count" class="stories-count">0</span>
+      <div id="community-directory-view">
+        <div class="stories-header">
+          <strong style="font-size:16px;color:var(--text);">Comunidade</strong>
+          <span id="community-count" class="stories-count">0</span>
+        </div>
+
+        <div id="community-feedback" class="auth-feedback hidden" role="alert"></div>
+
+        <div class="profile-subtabs" role="tablist">
+          <button type="button" role="tab" aria-selected="true" class="subtab-btn active" id="subtab-suggested" onclick="switchCommunitySubtab('suggested')">
+            👥 Sugeridos (<span id="suggested-count">0</span>)
+          </button>
+          <button type="button" role="tab" aria-selected="false" class="subtab-btn" id="subtab-friends" onclick="switchCommunitySubtab('friends')">
+            🤝 Amigos (<span id="friends-count">0</span>)
+          </button>
+        </div>
+
+        <input type="search" id="community-search" placeholder="Buscar jogador por nickname..." autocomplete="off" style="margin-bottom:14px;">
+
+        <div id="community-suggested-panel" class="community-list"></div>
+        <div id="community-friends-panel" class="community-list hidden"></div>
       </div>
-
-      <div id="community-feedback" class="auth-feedback hidden" role="alert"></div>
-
-      <div class="profile-subtabs" role="tablist">
-        <button type="button" role="tab" aria-selected="true" class="subtab-btn active" id="subtab-suggested" onclick="switchCommunitySubtab('suggested')">
-          👥 Sugeridos (<span id="suggested-count">0</span>)
-        </button>
-        <button type="button" role="tab" aria-selected="false" class="subtab-btn" id="subtab-friends" onclick="switchCommunitySubtab('friends')">
-          🤝 Amigos (<span id="friends-count">0</span>)
-        </button>
-      </div>
-
-      <input type="search" id="community-search" placeholder="Buscar jogador por nickname..." autocomplete="off" style="margin-bottom:14px;">
-
-      <div id="community-suggested-panel" class="community-list"></div>
-      <div id="community-friends-panel" class="community-list hidden"></div>
 
       <div id="selected-story-card" class="selected-story-card hidden"></div>
     </section>
@@ -318,6 +326,6 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=27"></script>
+  <script src="script.js?v=29"></script>
 </body>
 </html>
