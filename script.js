@@ -1,6 +1,9 @@
 const SUPABASE_URL = "https://gqkwgewrrkeqjtdxfbjx.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_5qyXR_WmWqBvjonPgMzBbQ_Z1M34TYM";
 
+const CEO_EMAIL = "vinicius15pb@hotmail.com";
+const CEO_NICK = "ViniFSZ";
+
 const STORAGE_MEDIA_BUCKET = "post-media";
 const STORAGE_USERS_KEY = "trophycase_users_v2";
 const STORAGE_SESSION_KEY = "trophycase_session_v2";
@@ -237,6 +240,157 @@ let isSubmittingGame = false;
 let isSubmittingPost = false;
 let isSyncingAuth = false;
 
+let currentAdminRole = null; // 'ceo' | 'admin' | null
+let adminRolesList = [];
+
+function setAdminFeedback(msg, type = "error") {
+  setFeedback("admin-feedback", msg, type);
+}
+
+async function loadMyAdminRole() {
+  const user = activeSessionState.user;
+  currentAdminRole = null;
+  if (!user) {
+    updateAdminNavVisibility();
+    return;
+  }
+
+  const email = String(user.email || "").trim().toLowerCase();
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { data, error } = await sb.rpc("rpc_get_my_admin_role");
+    if (!error && (data === "ceo" || data === "admin")) {
+      currentAdminRole = data;
+    } else if (email === CEO_EMAIL) {
+      currentAdminRole = "ceo";
+    }
+  } else if (email === CEO_EMAIL) {
+    currentAdminRole = "ceo";
+  }
+
+  updateAdminNavVisibility();
+}
+
+function updateAdminNavVisibility() {
+  const btn = document.getElementById("nav-btn-admin");
+  const badge = document.getElementById("admin-role-badge");
+  const addForm = document.getElementById("admin-add-form");
+  const isAllowed = currentAdminRole === "ceo" || currentAdminRole === "admin";
+  if (btn) btn.classList.toggle("hidden", !isAllowed);
+  if (badge) badge.textContent = currentAdminRole === "ceo" ? "CEO" : "ADMIN";
+  if (addForm) addForm.classList.toggle("hidden", currentAdminRole !== "ceo");
+}
+
+async function loadAdminPanelData() {
+  if (!currentAdminRole) return;
+  if (!communityProfiles.length) await loadCommunityProfiles();
+
+  const select = document.getElementById("admin-notif-target");
+  if (select) {
+    const opts = communityProfiles
+      .filter((p) => !p.isMe)
+      .map((p) => `<option value="${escapeAttr(p.id)}">${escapeHtml(p.nick)}</option>`)
+      .join("");
+    select.innerHTML = `<option value="">Todos os jogadores (Global)</option>${opts}`;
+  }
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { data } = await sb
+      .from("admin_roles")
+      .select("user_id, email, nick, role, created_at")
+      .order("role", { ascending: false });
+    adminRolesList = Array.isArray(data) ? data : [];
+  } else {
+    adminRolesList = [
+      { user_id: activeSessionState.user?.id || "ceo", email: CEO_EMAIL, nick: CEO_NICK, role: "ceo" },
+    ];
+  }
+  renderAdminRolesList();
+}
+
+function renderAdminRolesList() {
+  const el = document.getElementById("admin-roles-list");
+  if (!el) return;
+  if (!adminRolesList.length) {
+    el.innerHTML = `<div class="feed-item"><span>Nenhum administrador listado.</span></div>`;
+    return;
+  }
+  const canRemove = currentAdminRole === "ceo";
+  el.innerHTML = adminRolesList
+    .map((r) => {
+      const isCeo = r.role === "ceo";
+      return `
+        <div class="member-card">
+          <div class="member-info">
+            <div>
+              <strong>${escapeHtml(r.nick || "Admin")} ${isCeo ? "👑 (CEO)" : "🛡️ (Admin)"}</strong>
+              <span>${escapeHtml(r.email || "")}</span>
+            </div>
+          </div>
+          <div class="member-actions">
+            ${
+              canRemove && !isCeo
+                ? `<button type="button" class="nav-btn logout-btn" onclick="handleAdminRemoveMember('${escapeAttr(String(r.user_id))}')">Remover</button>`
+                : ""
+            }
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function handleAdminSendNotification(event) {
+  event.preventDefault();
+  if (!currentAdminRole) return;
+  setAdminFeedback("");
+  const targetId = (document.getElementById("admin-notif-target")?.value || "").trim() || null;
+  const message = (document.getElementById("admin-notif-message")?.value || "").trim();
+  if (!message) return setAdminFeedback("Digite uma mensagem.", "warn");
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { data, error } = await sb.rpc("rpc_admin_send_notification", {
+      p_message: message,
+      p_target_user_id: targetId,
+    });
+    if (error) return setAdminFeedback(`Erro ao enviar: ${error.message}`, "error");
+    document.getElementById("admin-notif-message").value = "";
+    setAdminFeedback(`Notificação enviada (${data ?? 1} destinatário(s))!`, "warn");
+  } else {
+    setAdminFeedback("Notificação global requer Supabase ativo.", "warn");
+  }
+}
+
+async function handleAdminAddMember(event) {
+  event.preventDefault();
+  if (currentAdminRole !== "ceo") return;
+  setAdminFeedback("");
+  const email = (document.getElementById("admin-new-email")?.value || "").trim().toLowerCase();
+  if (!email) return;
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { error } = await sb.rpc("rpc_admin_add_admin", { p_email: email });
+    if (error) return setAdminFeedback(`Erro ao adicionar admin: ${error.message}`, "error");
+    document.getElementById("admin-new-email").value = "";
+    setAdminFeedback("Novo administrador adicionado com sucesso!", "warn");
+    await loadAdminPanelData();
+  }
+}
+
+async function handleAdminRemoveMember(userId) {
+  if (currentAdminRole !== "ceo") return;
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { error } = await sb.rpc("rpc_admin_remove_admin", { p_target_user_id: userId });
+    if (error) return setAdminFeedback(`Erro ao remover admin: ${error.message}`, "error");
+    setAdminFeedback("Administrador removido.", "warn");
+    await loadAdminPanelData();
+  }
+}
+
 function toggleMobileMenu(forceState) {
   const nav = document.getElementById("nav-actions");
   const btn = document.getElementById("mobile-menu-toggle");
@@ -251,6 +405,7 @@ document.addEventListener("visibilitychange", () => {
     loadCommunityProfiles();
     loadFeedPosts({ reset: true });
     loadNotifications();
+    loadMyAdminRole();
   }
 });
 
@@ -283,7 +438,8 @@ function clearBootClasses() {
     "tc-boot-social",
     "tc-boot-community",
     "tc-boot-notifications",
-    "tc-boot-profile"
+    "tc-boot-profile",
+    "tc-boot-admin"
   );
 }
 function isCompletedGame(g) {
@@ -488,8 +644,6 @@ function writeLocalJson(key, val) {
   } catch {}
 }
 
-/* ==================== NAVEGAÇÃO CRUZADA (FEED <-> COMUNIDADE) ==================== */
-
 async function openAuthorProfile(authorId) {
   if (!authorId) return;
   const tid = String(authorId);
@@ -517,6 +671,8 @@ async function openNotificationTarget(notifId) {
       saveLocalNotifications(activeSessionState.user.email, notifications);
     }
   }
+
+  if (n.type === "admin") return;
 
   if (n.postId) {
     pendingHighlightPostId = String(n.postId);
@@ -548,8 +704,6 @@ async function focusPostInFeed(postId) {
   }, 2400);
 }
 
-/* ==================== NOTIFICAÇÕES ==================== */
-
 async function loadNotifications() {
   const user = activeSessionState.user;
   if (!user) {
@@ -569,9 +723,9 @@ async function loadNotifications() {
     if (!error && Array.isArray(data)) {
       notifications = data.map((n) => ({
         id: String(n.id),
-        actorId: String(n.actor_id || ""),
-        actorNick: n.actor_nick || "Jogador",
-        actorBadge: n.actor_badge || AVATAR_PRESETS[0].key,
+        actorId: n.type === "admin" ? "" : String(n.actor_id || ""),
+        actorNick: n.type === "admin" ? "Equipe de STAFF" : n.actor_nick || "Jogador",
+        actorBadge: n.type === "admin" ? "STAFF" : n.actor_badge || AVATAR_PRESETS[0].key,
         type: n.type || "info",
         message: n.message || "",
         postId: n.post_id || "",
@@ -752,9 +906,11 @@ function renderNotifications() {
 
   listEl.innerHTML = notifications
     .map((n) => {
+      const isAdminNotif = n.type === "admin";
       const preset = AVATAR_MAP[n.actorBadge] || AVATAR_PRESETS[0];
-      const icon =
-        n.type === "friend_request"
+      const icon = isAdminNotif
+        ? "🛡️"
+        : n.type === "friend_request"
           ? "👋"
           : n.type === "friend_accepted"
             ? "🤝"
@@ -763,14 +919,23 @@ function renderNotifications() {
               : n.type === "comment"
                 ? "💬"
                 : "👍";
+      const titleText = isAdminNotif ? `Equipe de STAFF: ${n.message}` : n.message;
       const showFriendActions = n.type === "friend_request" && n.actorId && !friendIds.has(n.actorId);
 
+      const adminStyle = isAdminNotif
+        ? `style="background: linear-gradient(90deg, rgba(229, 184, 46, 0.22), rgba(229, 184, 46, 0.08)); border: 1px solid rgba(229, 184, 46, 0.55); border-left: 4px solid #e5b82e;"`
+        : "";
+
+      const avatarHtml = isAdminNotif
+        ? ""
+        : `<img src="${escapeAttr(preset.src)}" alt="${escapeAttr(n.actorNick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">`;
+
       return `
-        <div class="notif-item ${n.isRead ? "" : "unread"}">
-          <div class="notif-main" style="cursor:pointer;" onclick="openNotificationTarget('${escapeAttr(n.id)}')">
-            <img src="${escapeAttr(preset.src)}" alt="${escapeAttr(n.actorNick)}" data-fb="${escapeAttr(preset.fallback)}" onerror="this.onerror=null;if(this.dataset.fb){this.src=this.dataset.fb;}">
+        <div class="notif-item ${n.isRead ? "" : "unread"}" ${adminStyle}>
+          <div class="notif-main" style="cursor:${isAdminNotif ? "default" : "pointer"};" onclick="openNotificationTarget('${escapeAttr(n.id)}')">
+            ${avatarHtml}
             <div class="notif-text">
-              <strong>${icon} ${escapeHtml(n.message)}</strong>
+              <strong style="${isAdminNotif ? "color:#f5d061;" : ""}">${icon} ${escapeHtml(titleText)}</strong>
               <span>${escapeHtml(formatPostDate(n.createdAt))}</span>
             </div>
           </div>
@@ -781,11 +946,13 @@ function renderNotifications() {
               <button type="button" class="nav-btn accept-btn" onclick="acceptFriendRequest('${escapeAttr(n.actorId)}', '${escapeAttr(n.requestId)}', '${escapeAttr(n.id)}')">Aceitar</button>
               <button type="button" class="nav-btn logout-btn" onclick="declineFriendRequest('${escapeAttr(n.actorId)}', '${escapeAttr(n.requestId)}', '${escapeAttr(n.id)}')">Recusar</button>
             `
-                : n.postId
-                  ? `<button type="button" class="nav-btn" onclick="openNotificationTarget('${escapeAttr(n.id)}')">Ver post</button>`
-                  : n.actorId
-                    ? `<button type="button" class="nav-btn" onclick="openNotificationTarget('${escapeAttr(n.id)}')">Ver perfil</button>`
-                    : ""
+                : isAdminNotif
+                  ? ""
+                  : n.postId
+                    ? `<button type="button" class="nav-btn" onclick="openNotificationTarget('${escapeAttr(n.id)}')">Ver post</button>`
+                    : n.actorId
+                      ? `<button type="button" class="nav-btn" onclick="openNotificationTarget('${escapeAttr(n.id)}')">Ver perfil</button>`
+                      : ""
             }
           </div>
         </div>
@@ -793,8 +960,6 @@ function renderNotifications() {
     })
     .join("");
 }
-
-/* ==================== FEED / POSTS ==================== */
 
 async function uploadPostMediaToSupabase(file, userId) {
   const sb = getActiveSupabase();
@@ -1082,10 +1247,20 @@ async function deletePost(postId) {
   const target = feedPosts.find((p) => String(p.id) === String(postId));
   if (!target || !activeSessionState.user) return;
 
+  const isOwner =
+    String(target.userId) === String(activeSessionState.user.id) ||
+    String(target.userId) === String(activeSessionState.user.email);
+  const isStaff = currentAdminRole === "ceo" || currentAdminRole === "admin";
+
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
-    const { error } = await sb.from("posts").delete().eq("id", postId);
-    if (error) return setPostFeedback(error.message, "error");
+    if (!isOwner && isStaff) {
+      const { error } = await sb.rpc("rpc_admin_delete_post", { p_post_id: postId });
+      if (error) return setPostFeedback(error.message, "error");
+    } else {
+      const { error } = await sb.from("posts").delete().eq("id", postId);
+      if (error) return setPostFeedback(error.message, "error");
+    }
   } else {
     writeLocalPosts(feedPosts.filter((p) => String(p.id) !== String(postId)));
   }
@@ -1289,6 +1464,8 @@ function buildPostCardHtml(p, currentUser, myId) {
   const isOwner =
     currentUser &&
     (String(p.userId) === String(currentUser.id) || String(p.userId) === String(currentUser.email));
+  const isStaff = currentAdminRole === "ceo" || currentAdminRole === "admin";
+  const canDeletePost = Boolean(isOwner || isStaff);
 
   let mediaHtml = "";
   if (p.mediaUrl) {
@@ -1332,7 +1509,7 @@ function buildPostCardHtml(p, currentUser, myId) {
           const cid = String(c.id);
           const cp = AVATAR_MAP[c.authorBadge] || AVATAR_PRESETS[0];
           const isCommentOwner = currentUser && String(c.authorId) === myId;
-          const canDel = currentUser && (isCommentOwner || isOwner);
+          const canDel = currentUser && (isCommentOwner || isOwner || isStaff);
           const isEditingComment = editingCommentId === cid;
 
           return `
@@ -1376,10 +1553,10 @@ function buildPostCardHtml(p, currentUser, myId) {
           </div>
         </div>
         ${
-          isOwner
+          canDeletePost
             ? `
           <div class="post-header-actions">
-            <button type="button" class="nav-btn" onclick="startEditPost('${escapeAttr(pid)}')">Editar</button>
+            ${isOwner ? `<button type="button" class="nav-btn" onclick="startEditPost('${escapeAttr(pid)}')">Editar</button>` : ""}
             <button type="button" class="nav-btn logout-btn" onclick="deletePost('${escapeAttr(pid)}')">Excluir</button>
           </div>
         `
@@ -1564,8 +1741,6 @@ function getSessionEmail() {
 function setSessionEmail(email) {
   email ? localStorage.setItem(STORAGE_SESSION_KEY, email) : localStorage.removeItem(STORAGE_SESSION_KEY);
 }
-
-/* ==================== AMIZADES & SOLICITAÇÕES (RPC) ==================== */
 
 async function loadFriendships() {
   const current = activeSessionState.user;
@@ -2016,7 +2191,13 @@ function switchTab(tab) {
   setSettingsFeedback("");
   setPostFeedback("");
   setCommunityFeedback("");
-  const validTab = ["social", "community", "notifications", "profile"].includes(tab) ? tab : "profile";
+  setAdminFeedback("");
+
+  let validTab = ["social", "community", "notifications", "profile", "admin"].includes(tab) ? tab : "profile";
+  if (validTab === "admin" && !currentAdminRole) {
+    validTab = "profile";
+  }
+
   localStorage.setItem(STORAGE_ACTIVE_TAB_KEY, validTab);
   clearBootClasses();
 
@@ -2029,11 +2210,13 @@ function switchTab(tab) {
   document.getElementById("social-feed-section")?.classList.toggle("hidden", validTab !== "social");
   document.getElementById("community-section")?.classList.toggle("hidden", validTab !== "community");
   document.getElementById("notifications-section")?.classList.toggle("hidden", validTab !== "notifications");
+  document.getElementById("admin-section")?.classList.toggle("hidden", validTab !== "admin");
   document.getElementById("profile-section")?.classList.toggle("hidden", validTab !== "profile");
 
   document.getElementById("nav-btn-social")?.classList.toggle("active", validTab === "social");
   document.getElementById("nav-btn-community")?.classList.toggle("active", validTab === "community");
   document.getElementById("nav-btn-notifications")?.classList.toggle("active", validTab === "notifications");
+  document.getElementById("nav-btn-admin")?.classList.toggle("active", validTab === "admin");
   document.getElementById("nav-btn-profile")?.classList.toggle("active", validTab === "profile");
 
   if (validTab === "profile") {
@@ -2053,6 +2236,9 @@ function switchTab(tab) {
   }
   if (validTab === "notifications") {
     loadFriendships().then(() => loadNotifications());
+  }
+  if (validTab === "admin") {
+    loadAdminPanelData();
   }
 }
 
@@ -2198,6 +2384,9 @@ async function logout() {
   clearBootClasses();
   document.documentElement.classList.add("tc-boot-guest");
   activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
+  currentAdminRole = null;
+  adminRolesList = [];
+  updateAdminNavVisibility();
   communityProfiles = [];
   friendIds = new Set();
   incomingRequestIds = new Set();
@@ -2212,7 +2401,7 @@ async function logout() {
   notifications = [];
   selectedStoryProfileId = null;
   syncCommunityDirectoryVisibility();
-  ["nav-actions", "social-feed-section", "community-section", "notifications-section", "profile-section"].forEach((id) =>
+  ["nav-actions", "social-feed-section", "community-section", "notifications-section", "admin-section", "profile-section"].forEach((id) =>
     document.getElementById(id)?.classList.add("hidden")
   );
   renderNotifications();
@@ -2418,6 +2607,7 @@ function renderAuthenticatedUI() {
   }
 
   renderProfileAndFeed();
+  loadMyAdminRole();
   loadCommunityProfiles();
   loadFeedPosts({ reset: true });
   subscribePostsRealtime();

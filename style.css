@@ -57,7 +57,8 @@ html.tc-boot-auth #nav-actions {
 html.tc-boot-auth.tc-boot-profile #profile-section,
 html.tc-boot-auth.tc-boot-social #social-feed-section,
 html.tc-boot-auth.tc-boot-community #community-section,
-html.tc-boot-auth.tc-boot-notifications #notifications-section {
+html.tc-boot-auth.tc-boot-notifications #notifications-section,
+html.tc-boot-auth.tc-boot-admin #admin-section {
   display: block;
 }
 
@@ -177,7 +178,6 @@ nav {
   line-height: 1;
 }
 
-/* ===== ÍCONES NO PC & MENU HAMBÚRGUER NO CELULAR ===== */
 .mobile-header-actions {
   display: none;
   align-items: center;
@@ -451,7 +451,6 @@ textarea:focus {
   cursor: not-allowed;
 }
 
-/* ===== ABAS ESTILO TIKTOK NO FEED ===== */
 .tiktok-feed-tabs {
   display: flex;
   align-items: center;
