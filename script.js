@@ -1480,10 +1480,7 @@ function renderPostsFeed() {
 
   const visiblePosts =
     feedFilterMode === "friends"
-      ? feedPosts.filter((p) => {
-          const authorId = String(p.userId);
-          return friendIds.has(authorId) || authorId === myId;
-        })
+      ? feedPosts.filter((p) => friendIds.has(String(p.userId)))
       : feedPosts;
 
   if (!visiblePosts.length) {
