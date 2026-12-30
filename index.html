@@ -30,7 +30,7 @@
     })();
   </script>
 
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=26">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -109,6 +109,16 @@
 
     <!-- ABA FEED (Apenas postagens) -->
     <section id="social-feed-section" class="card hidden" aria-label="Feed da comunidade">
+      <div class="tiktok-feed-tabs" role="tablist" aria-label="Filtro do Feed">
+        <button type="button" role="tab" aria-selected="false" class="tiktok-tab-btn" id="feed-tab-friends" onclick="switchFeedFilter('friends')">
+          Amigos
+        </button>
+        <span class="tiktok-tab-divider" aria-hidden="true"></span>
+        <button type="button" role="tab" aria-selected="true" class="tiktok-tab-btn active" id="feed-tab-foryou" onclick="switchFeedFilter('foryou')">
+          Para Você
+        </button>
+      </div>
+
       <form id="post-composer" class="post-composer" style="margin-top:0;" onsubmit="handleCreatePost(event)">
         <div class="post-composer-head">
           <strong>Nova postagem no Feed</strong>
@@ -276,6 +286,6 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=25"></script>
+  <script src="script.js?v=26"></script>
 </body>
 </html>

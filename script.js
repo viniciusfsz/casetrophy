@@ -12,6 +12,7 @@ const STORAGE_POSTS_LOCAL_KEY = "trophycase_posts_v1";
 const STORAGE_REACTIONS_LOCAL_KEY = "trophycase_post_reactions_v1";
 const STORAGE_COMMENTS_LOCAL_KEY = "trophycase_post_comments_v1";
 const STORAGE_FRIENDS_LOCAL_KEY = "trophycase_friends_v1";
+const STORAGE_FRIEND_REQUESTS_LOCAL_KEY = "trophycase_friend_requests_v1";
 const STORAGE_NOTIFS_LOCAL_KEY = "trophycase_notifications_v1";
 
 const EMOJI_PRESETS = ["🏆", "🔥", "🎮", "⭐", "💯", "👏", "😂", "💀", "🚀", "❤️"];
@@ -208,9 +209,12 @@ function getActiveSupabase() {
 let activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
 let communityProfiles = [];
 let friendIds = new Set();
+let incomingRequestIds = new Set();
+let outgoingRequestIds = new Set();
 let communitySubtab = "suggested";
 let communitySearchText = "";
 let feedPosts = [];
+let feedFilterMode = "foryou"; // "foryou" | "friends"
 let postReactions = {};
 let postComments = {};
 let openCommentsPostIds = new Set();
@@ -218,6 +222,7 @@ let openPickerPostId = null;
 let postsChannel = null;
 let notifications = [];
 let notificationsChannel = null;
+let friendRequestsChannel = null;
 let selectedStoryProfileId = null;
 let pendingDraftRegister = null;
 let pendingPostMedia = { file: null, previewUrl: "", type: "" };
@@ -475,7 +480,7 @@ async function loadNotifications() {
   if (activeSessionState.mode === "supabase" && sb) {
     const { data, error } = await sb
       .from("notifications")
-      .select("id, actor_id, actor_nick, actor_badge, type, message, post_id, is_read, created_at")
+      .select("id, actor_id, actor_nick, actor_badge, type, message, post_id, request_id, is_read, created_at")
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
       .limit(50);
@@ -483,11 +488,13 @@ async function loadNotifications() {
     if (!error && Array.isArray(data)) {
       notifications = data.map((n) => ({
         id: String(n.id),
+        actorId: String(n.actor_id || ""),
         actorNick: n.actor_nick || "Jogador",
         actorBadge: n.actor_badge || AVATAR_PRESETS[0].key,
         type: n.type || "info",
         message: n.message || "",
         postId: n.post_id || "",
+        requestId: n.request_id ? String(n.request_id) : "",
         isRead: Boolean(n.is_read),
         createdAt: n.created_at || "",
       }));
@@ -507,7 +514,7 @@ function saveLocalNotifications(targetUserId, list) {
   writeLocalJson(STORAGE_NOTIFS_LOCAL_KEY, all);
 }
 
-async function createNotification({ targetUserId, type, message, postId = "" }) {
+async function createNotification({ targetUserId, type, message, postId = "", requestId = "" }) {
   const actor = activeSessionState.user;
   if (!actor || !targetUserId) return;
   const myId = String(activeSessionState.mode === "supabase" ? actor.id : actor.email);
@@ -523,6 +530,7 @@ async function createNotification({ targetUserId, type, message, postId = "" }) 
       type,
       message,
       post_id: postId ? String(postId) : null,
+      request_id: requestId ? String(requestId) : null,
       is_read: false,
     });
     if (!error) return;
@@ -531,12 +539,14 @@ async function createNotification({ targetUserId, type, message, postId = "" }) 
   const all = readLocalJson(STORAGE_NOTIFS_LOCAL_KEY, {});
   const targetList = all[String(targetUserId)] || [];
   targetList.unshift({
-    id: String(Date.now()),
+    id: String(Date.now() + Math.random()),
+    actorId: myId,
     actorNick: actor.nick || "Jogador",
     actorBadge: actor.badge || AVATAR_PRESETS[0].key,
     type,
     message,
     postId: postId ? String(postId) : "",
+    requestId: requestId ? String(requestId) : "",
     isRead: false,
     createdAt: new Date().toISOString(),
   });
@@ -546,15 +556,34 @@ async function createNotification({ targetUserId, type, message, postId = "" }) 
 function subscribeNotificationsRealtime() {
   const sb = getActiveSupabase();
   const user = activeSessionState.user;
-  if (!sb || !user || notificationsChannel) return;
-  notificationsChannel = sb
-    .channel(`public:notifications:${user.id}`)
-    .on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${user.id}` },
-      () => loadNotifications()
-    )
-    .subscribe();
+  if (!sb || !user) return;
+
+  if (!notificationsChannel) {
+    notificationsChannel = sb
+      .channel(`public:notifications:${user.id}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${user.id}` },
+        () => loadNotifications()
+      )
+      .subscribe();
+  }
+
+  if (!friendRequestsChannel) {
+    friendRequestsChannel = sb
+      .channel(`public:friend_requests:${user.id}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "friend_requests" },
+        () => {
+          loadFriendships().then(() => {
+            renderCommunityPanels();
+            renderPostsFeed();
+          });
+        }
+      )
+      .subscribe();
+  }
 }
 
 async function markAllNotificationsRead() {
@@ -604,7 +633,16 @@ function renderNotifications() {
   listEl.innerHTML = notifications
     .map((n) => {
       const preset = AVATAR_MAP[n.actorBadge] || AVATAR_PRESETS[0];
-      const icon = n.type === "friend" ? "🤝" : n.type === "comment" ? "💬" : "👍";
+      const icon =
+        n.type === "friend_request"
+          ? "👋"
+          : n.type === "friend_accepted"
+            ? "🤝"
+            : n.type === "comment"
+              ? "💬"
+              : "👍";
+      const showFriendActions = n.type === "friend_request" && n.actorId && !friendIds.has(n.actorId);
+
       return `
         <div class="notif-item ${n.isRead ? "" : "unread"}">
           <div class="notif-main">
@@ -614,7 +652,18 @@ function renderNotifications() {
               <span>${escapeHtml(formatPostDate(n.createdAt))}</span>
             </div>
           </div>
-          ${n.postId ? `<button type="button" class="nav-btn" onclick="switchTab('social')">Ver feed</button>` : ""}
+          <div class="notif-actions">
+            ${
+              showFriendActions
+                ? `
+              <button type="button" class="nav-btn accept-btn" onclick="acceptFriendRequest('${escapeAttr(n.actorId)}', '${escapeAttr(n.requestId)}', '${escapeAttr(n.id)}')">Aceitar</button>
+              <button type="button" class="nav-btn logout-btn" onclick="declineFriendRequest('${escapeAttr(n.actorId)}', '${escapeAttr(n.requestId)}', '${escapeAttr(n.id)}')">Recusar</button>
+            `
+                : n.postId
+                  ? `<button type="button" class="nav-btn" onclick="switchTab('social')">Ver feed</button>`
+                  : ""
+            }
+          </div>
         </div>
       `;
     })
@@ -960,19 +1009,47 @@ async function deleteComment(postId, commentId) {
   renderPostsFeed();
 }
 
+function switchFeedFilter(mode) {
+  feedFilterMode = mode === "friends" ? "friends" : "foryou";
+  const btnFriends = document.getElementById("feed-tab-friends");
+  const btnForYou = document.getElementById("feed-tab-foryou");
+
+  btnFriends?.classList.toggle("active", feedFilterMode === "friends");
+  btnFriends?.setAttribute("aria-selected", String(feedFilterMode === "friends"));
+
+  btnForYou?.classList.toggle("active", feedFilterMode === "foryou");
+  btnForYou?.setAttribute("aria-selected", String(feedFilterMode === "foryou"));
+
+  renderPostsFeed();
+}
+
 function renderPostsFeed() {
   const list = document.getElementById("posts-feed-list");
   if (!list) return;
-  if (!feedPosts.length) {
-    list.innerHTML = `<div class="feed-item"><span>Nenhuma postagem ainda. Seja o primeiro a publicar!</span></div>`;
-    return;
-  }
+
   const currentUser = activeSessionState.user;
   const myId = currentUser
     ? String(activeSessionState.mode === "supabase" ? currentUser.id : currentUser.email || currentUser.id)
     : "";
 
-  list.innerHTML = feedPosts
+  const visiblePosts =
+    feedFilterMode === "friends"
+      ? feedPosts.filter((p) => {
+          const authorId = String(p.userId);
+          return friendIds.has(authorId) || authorId === myId;
+        })
+      : feedPosts;
+
+  if (!visiblePosts.length) {
+    const emptyMsg =
+      feedFilterMode === "friends"
+        ? "Nenhuma publicação dos seus amigos ainda. Envie pedidos de amizade na aba Comunidade!"
+        : "Nenhuma postagem ainda. Seja o primeiro a publicar!";
+    list.innerHTML = `<div class="feed-item"><span>${emptyMsg}</span></div>`;
+    return;
+  }
+
+  list.innerHTML = visiblePosts
     .map((p) => {
       const pid = String(p.id);
       const preset = AVATAR_MAP[p.authorBadge] || AVATAR_PRESETS[0];
@@ -1151,74 +1228,223 @@ function setSessionEmail(email) {
   email ? localStorage.setItem(STORAGE_SESSION_KEY, email) : localStorage.removeItem(STORAGE_SESSION_KEY);
 }
 
+/* ==================== AMIZADES & SOLICITAÇÕES ==================== */
+
 async function loadFriendships() {
   const current = activeSessionState.user;
   if (!current) {
     friendIds = new Set();
+    incomingRequestIds = new Set();
+    outgoingRequestIds = new Set();
     return;
   }
   const myKey = String(activeSessionState.mode === "supabase" ? current.id : current.email);
-  const localAll = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
   const sb = getActiveSupabase();
 
   if (activeSessionState.mode === "supabase" && sb) {
-    const { data, error } = await sb.from("friendships").select("friend_id").eq("user_id", current.id);
-    if (!error && Array.isArray(data)) {
-      friendIds = new Set(data.map((r) => String(r.friend_id)));
-      return;
-    }
-  }
-  friendIds = new Set((localAll[myKey] || []).map(String));
-}
+    const [{ data: friendsData }, { data: reqData }] = await Promise.all([
+      sb.from("friendships").select("friend_id").eq("user_id", current.id),
+      sb
+        .from("friend_requests")
+        .select("id, requester_id, addressee_id, status")
+        .or(`requester_id.eq.${current.id},addressee_id.eq.${current.id}`)
+        .eq("status", "pending"),
+    ]);
 
-function saveLocalFriendships() {
-  const current = activeSessionState.user;
-  if (!current) return;
-  const myKey = String(activeSessionState.mode === "supabase" ? current.id : current.email);
-  const localAll = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
-  localAll[myKey] = [...friendIds];
-  writeLocalJson(STORAGE_FRIENDS_LOCAL_KEY, localAll);
+    friendIds = new Set((friendsData || []).map((r) => String(r.friend_id)));
+    incomingRequestIds = new Set();
+    outgoingRequestIds = new Set();
+    (reqData || []).forEach((r) => {
+      if (String(r.addressee_id) === String(current.id)) incomingRequestIds.add(String(r.requester_id));
+      if (String(r.requester_id) === String(current.id)) outgoingRequestIds.add(String(r.addressee_id));
+    });
+    return;
+  }
+
+  const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
+  friendIds = new Set((localFriends[myKey] || []).map(String));
+
+  const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []);
+  incomingRequestIds = new Set();
+  outgoingRequestIds = new Set();
+  localReqs.forEach((r) => {
+    if (r.status !== "pending") return;
+    if (String(r.addresseeId) === myKey) incomingRequestIds.add(String(r.requesterId));
+    if (String(r.requesterId) === myKey) outgoingRequestIds.add(String(r.addresseeId));
+  });
 }
 
 async function addFriend(targetId) {
   const current = activeSessionState.user;
   if (!current || !targetId) return;
   const tid = String(targetId);
-  friendIds.add(tid);
+  const myKey = String(activeSessionState.mode === "supabase" ? current.id : current.email);
+  if (tid === myKey || friendIds.has(tid)) return;
+
+  if (incomingRequestIds.has(tid)) {
+    return acceptFriendRequest(tid);
+  }
+
+  outgoingRequestIds.add(tid);
   renderCommunityPanels();
 
+  let requestId = "";
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
-    const { error } = await sb
-      .from("friendships")
-      .upsert({ user_id: current.id, friend_id: tid }, { onConflict: "user_id,friend_id" });
-    if (error) saveLocalFriendships();
+    const { data, error } = await sb
+      .from("friend_requests")
+      .upsert(
+        { requester_id: current.id, addressee_id: tid, status: "pending", updated_at: new Date().toISOString() },
+        { onConflict: "requester_id,addressee_id" }
+      )
+      .select("id")
+      .single();
+    if (!error && data?.id) requestId = String(data.id);
   } else {
-    saveLocalFriendships();
+    const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []);
+    const id = `req_${Date.now()}`;
+    requestId = id;
+    localReqs.push({ id, requesterId: myKey, addresseeId: tid, status: "pending" });
+    writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
   }
 
   await createNotification({
     targetUserId: tid,
-    type: "friend",
-    message: `${current.nick} adicionou você como amigo.`,
+    type: "friend_request",
+    message: `${current.nick} enviou um pedido de amizade.`,
+    requestId,
   });
 
-  setCommunityFeedback("Amigo adicionado!", "warn");
+  setCommunityFeedback("Pedido de amizade enviado!", "warn");
+}
+
+async function cancelFriendRequest(targetId) {
+  const current = activeSessionState.user;
+  if (!current || !targetId) return;
+  const tid = String(targetId);
+  const myKey = String(activeSessionState.mode === "supabase" ? current.id : current.email);
+  outgoingRequestIds.delete(tid);
+  renderCommunityPanels();
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    await sb.from("friend_requests").delete().eq("requester_id", current.id).eq("addressee_id", tid);
+  } else {
+    const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []).filter(
+      (r) => !(String(r.requesterId) === myKey && String(r.addresseeId) === tid)
+    );
+    writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
+  }
+  setCommunityFeedback("Pedido cancelado.", "warn");
+}
+
+async function acceptFriendRequest(requesterId, requestId = "", notifId = "") {
+  const current = activeSessionState.user;
+  if (!current || !requesterId) return;
+  const rid = String(requesterId);
+  const myKey = String(activeSessionState.mode === "supabase" ? current.id : current.email);
+
+  incomingRequestIds.delete(rid);
+  outgoingRequestIds.delete(rid);
+  friendIds.add(rid);
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    await Promise.all([
+      sb
+        .from("friend_requests")
+        .update({ status: "accepted", updated_at: new Date().toISOString() })
+        .eq("requester_id", rid)
+        .eq("addressee_id", current.id),
+      sb.from("friendships").upsert(
+        [
+          { user_id: current.id, friend_id: rid },
+          { user_id: rid, friend_id: current.id },
+        ],
+        { onConflict: "user_id,friend_id" }
+      ),
+    ]);
+    if (notifId) await sb.from("notifications").update({ is_read: true }).eq("id", notifId);
+  } else {
+    const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []).map((r) =>
+      (requestId && r.id === requestId) || (String(r.requesterId) === rid && String(r.addresseeId) === myKey)
+        ? { ...r, status: "accepted" }
+        : r
+    );
+    writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
+
+    const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
+    localFriends[myKey] = [...new Set([...(localFriends[myKey] || []), rid])];
+    localFriends[rid] = [...new Set([...(localFriends[rid] || []), myKey])];
+    writeLocalJson(STORAGE_FRIENDS_LOCAL_KEY, localFriends);
+  }
+
+  await createNotification({
+    targetUserId: rid,
+    type: "friend_accepted",
+    message: `${current.nick} aceitou seu pedido de amizade!`,
+  });
+
+  notifications = notifications.map((n) => (n.id === notifId ? { ...n, type: "friend_accepted", isRead: true } : n));
+  renderNotifications();
+  renderCommunityPanels();
+  renderPostsFeed();
+  setCommunityFeedback("Pedido de amizade aceito!", "warn");
+}
+
+async function declineFriendRequest(requesterId, requestId = "", notifId = "") {
+  const current = activeSessionState.user;
+  if (!current || !requesterId) return;
+  const rid = String(requesterId);
+  const myKey = String(activeSessionState.mode === "supabase" ? current.id : current.email);
+
+  incomingRequestIds.delete(rid);
+
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    await sb
+      .from("friend_requests")
+      .update({ status: "declined", updated_at: new Date().toISOString() })
+      .eq("requester_id", rid)
+      .eq("addressee_id", current.id);
+    if (notifId) await sb.from("notifications").update({ is_read: true }).eq("id", notifId);
+  } else {
+    const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []).map((r) =>
+      (requestId && r.id === requestId) || (String(r.requesterId) === rid && String(r.addresseeId) === myKey)
+        ? { ...r, status: "declined" }
+        : r
+    );
+    writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
+  }
+
+  notifications = notifications.map((n) => (n.id === notifId ? { ...n, isRead: true } : n));
+  renderNotifications();
+  renderCommunityPanels();
+  setCommunityFeedback("Pedido recusado.", "warn");
 }
 
 async function removeFriend(targetId) {
   const current = activeSessionState.user;
   if (!current || !targetId) return;
   const tid = String(targetId);
+  const myKey = String(activeSessionState.mode === "supabase" ? current.id : current.email);
   friendIds.delete(tid);
   renderCommunityPanels();
+  renderPostsFeed();
 
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
-    const { error } = await sb.from("friendships").delete().eq("user_id", current.id).eq("friend_id", tid);
-    if (error) saveLocalFriendships();
+    await sb.from("friendships").delete().eq("user_id", current.id).eq("friend_id", tid);
+    await sb.from("friendships").delete().eq("user_id", tid).eq("friend_id", current.id);
+    await sb
+      .from("friend_requests")
+      .delete()
+      .or(`and(requester_id.eq.${current.id},addressee_id.eq.${tid}),and(requester_id.eq.${tid},addressee_id.eq.${current.id})`);
   } else {
-    saveLocalFriendships();
+    const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
+    localFriends[myKey] = (localFriends[myKey] || []).filter((id) => String(id) !== tid);
+    localFriends[tid] = (localFriends[tid] || []).filter((id) => String(id) !== myKey);
+    writeLocalJson(STORAGE_FRIENDS_LOCAL_KEY, localFriends);
   }
   setCommunityFeedback("Amigo removido da sua lista.", "warn");
 }
@@ -1290,6 +1516,20 @@ function renderCommunityPanels() {
   const buildCard = (p, isFriend) => {
     const preset = AVATAR_MAP[p.badge] || AVATAR_PRESETS[0];
     const src = p.avatarUrl || preset.src;
+    const isIncoming = incomingRequestIds.has(p.id);
+    const isOutgoing = outgoingRequestIds.has(p.id);
+
+    const actionHtml = isFriend
+      ? `<button type="button" class="nav-btn logout-btn" onclick="removeFriend('${escapeAttr(p.id)}')">Excluir amigo</button>`
+      : isIncoming
+        ? `
+          <button type="button" class="nav-btn accept-btn" onclick="acceptFriendRequest('${escapeAttr(p.id)}')">Aceitar</button>
+          <button type="button" class="nav-btn logout-btn" onclick="declineFriendRequest('${escapeAttr(p.id)}')">Recusar</button>
+        `
+        : isOutgoing
+          ? `<button type="button" class="nav-btn" onclick="cancelFriendRequest('${escapeAttr(p.id)}')">Solicitado</button>`
+          : `<button type="button" class="nav-btn add-friend-btn" onclick="addFriend('${escapeAttr(p.id)}')">+ Adicionar</button>`;
+
     return `
       <div class="member-card">
         <div class="member-info">
@@ -1301,11 +1541,7 @@ function renderCommunityPanels() {
         </div>
         <div class="member-actions">
           <button type="button" class="nav-btn" onclick="selectStoryProfile('${escapeAttr(p.id)}')">Ver perfil</button>
-          ${
-            isFriend
-              ? `<button type="button" class="nav-btn logout-btn" onclick="removeFriend('${escapeAttr(p.id)}')">Excluir amigo</button>`
-              : `<button type="button" class="nav-btn add-friend-btn" onclick="addFriend('${escapeAttr(p.id)}')">+ Adicionar</button>`
-          }
+          ${actionHtml}
         </div>
       </div>
     `;
@@ -1447,11 +1683,12 @@ function switchTab(tab) {
     loadCommunityProfiles();
   }
   if (validTab === "social") {
+    loadFriendships().then(() => renderPostsFeed());
     loadFeedPosts();
     subscribePostsRealtime();
   }
   if (validTab === "notifications") {
-    loadNotifications();
+    loadFriendships().then(() => loadNotifications());
   }
 }
 
@@ -1581,6 +1818,10 @@ async function logout() {
       await sb.removeChannel(notificationsChannel);
       notificationsChannel = null;
     }
+    if (friendRequestsChannel) {
+      await sb.removeChannel(friendRequestsChannel);
+      friendRequestsChannel = null;
+    }
     await sb.auth.signOut();
   }
   setSessionEmail(null);
@@ -1592,6 +1833,8 @@ async function logout() {
   activeSessionState = { mode: getActiveSupabase() ? "supabase" : "local", user: null, games: [] };
   communityProfiles = [];
   friendIds = new Set();
+  incomingRequestIds = new Set();
+  outgoingRequestIds = new Set();
   feedPosts = [];
   postReactions = {};
   postComments = {};
