@@ -1244,7 +1244,7 @@ function setSessionEmail(email) {
   email ? localStorage.setItem(STORAGE_SESSION_KEY, email) : localStorage.removeItem(STORAGE_SESSION_KEY);
 }
 
-/* ==================== AMIZADES & SOLICITAÇÕES ==================== */
+/* ==================== AMIZADES & SOLICITAÇÕES (RPC) ==================== */
 
 async function loadFriendships() {
   const current = activeSessionState.user;
@@ -1323,29 +1323,23 @@ async function addFriend(targetId) {
     writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
   }
 
-  let requestId = localId;
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
-    const { data, error } = await sb
-      .from("friend_requests")
-      .upsert(
-        { requester_id: current.id, addressee_id: tid, status: "pending", updated_at: new Date().toISOString() },
-        { onConflict: "requester_id,addressee_id" }
-      )
-      .select("id")
-      .single();
+    const { error } = await sb.rpc("rpc_send_friend_request", { p_addressee_id: tid });
     if (error) {
-      setCommunityFeedback(`Aviso ao salvar pedido no servidor: ${error.message}`, "warn");
-    } else if (data?.id) {
-      requestId = String(data.id);
+      outgoingRequestIds.delete(tid);
+      renderCommunityPanels();
+      return setCommunityFeedback(`Erro ao enviar pedido: ${error.message}`, "error");
     }
+    setCommunityFeedback("Pedido de amizade enviado!", "warn");
+    return;
   }
 
   await createNotification({
     targetUserId: tid,
     type: "friend_request",
     message: `${current.nick} enviou um pedido de amizade.`,
-    requestId,
+    requestId: localId,
   });
 
   setCommunityFeedback("Pedido de amizade enviado!", "warn");
@@ -1377,46 +1371,38 @@ async function acceptFriendRequest(requesterId, requestId = "", notifId = "") {
   const rid = String(requesterId);
   const myKey = String(activeSessionState.mode === "supabase" ? current.id : current.email);
 
+  const sb = getActiveSupabase();
+  if (activeSessionState.mode === "supabase" && sb) {
+    const { error } = await sb.rpc("rpc_accept_friend_request", { p_requester_id: rid });
+    if (error) {
+      return setCommunityFeedback(`Erro ao aceitar pedido: ${error.message}`, "error");
+    }
+    if (notifId) {
+      await sb.from("notifications").update({ is_read: true }).eq("id", notifId);
+    }
+  } else {
+    const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []).map((r) =>
+      (requestId && r.id === requestId) || (String(r.requesterId) === rid && String(r.addresseeId) === myKey)
+        ? { ...r, status: "accepted" }
+        : r
+    );
+    writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
+
+    const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
+    localFriends[myKey] = [...new Set([...(localFriends[myKey] || []), rid])];
+    localFriends[rid] = [...new Set([...(localFriends[rid] || []), myKey])];
+    writeLocalJson(STORAGE_FRIENDS_LOCAL_KEY, localFriends);
+
+    await createNotification({
+      targetUserId: rid,
+      type: "friend_accepted",
+      message: `${current.nick} aceitou seu pedido de amizade!`,
+    });
+  }
+
   incomingRequestIds.delete(rid);
   outgoingRequestIds.delete(rid);
   friendIds.add(rid);
-
-  const localReqs = readLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, []).map((r) =>
-    (requestId && r.id === requestId) || (String(r.requesterId) === rid && String(r.addresseeId) === myKey)
-      ? { ...r, status: "accepted" }
-      : r
-  );
-  writeLocalJson(STORAGE_FRIEND_REQUESTS_LOCAL_KEY, localReqs);
-
-  const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
-  localFriends[myKey] = [...new Set([...(localFriends[myKey] || []), rid])];
-  localFriends[rid] = [...new Set([...(localFriends[rid] || []), myKey])];
-  writeLocalJson(STORAGE_FRIENDS_LOCAL_KEY, localFriends);
-
-  const sb = getActiveSupabase();
-  if (activeSessionState.mode === "supabase" && sb) {
-    await Promise.all([
-      sb
-        .from("friend_requests")
-        .update({ status: "accepted", updated_at: new Date().toISOString() })
-        .eq("requester_id", rid)
-        .eq("addressee_id", current.id),
-      sb.from("friendships").upsert(
-        [
-          { user_id: current.id, friend_id: rid },
-          { user_id: rid, friend_id: current.id },
-        ],
-        { onConflict: "user_id,friend_id" }
-      ),
-    ]);
-    if (notifId) await sb.from("notifications").update({ is_read: true }).eq("id", notifId);
-  }
-
-  await createNotification({
-    targetUserId: rid,
-    type: "friend_accepted",
-    message: `${current.nick} aceitou seu pedido de amizade!`,
-  });
 
   notifications = notifications.map((n) => (n.id === notifId ? { ...n, type: "friend_accepted", isRead: true } : n));
   renderNotifications();
@@ -1461,24 +1447,23 @@ async function removeFriend(targetId) {
   if (!current || !targetId) return;
   const tid = String(targetId);
   const myKey = String(activeSessionState.mode === "supabase" ? current.id : current.email);
-  friendIds.delete(tid);
-  renderCommunityPanels();
-  renderPostsFeed();
-
-  const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
-  localFriends[myKey] = (localFriends[myKey] || []).filter((id) => String(id) !== tid);
-  localFriends[tid] = (localFriends[tid] || []).filter((id) => String(id) !== myKey);
-  writeLocalJson(STORAGE_FRIENDS_LOCAL_KEY, localFriends);
 
   const sb = getActiveSupabase();
   if (activeSessionState.mode === "supabase" && sb) {
-    await sb.from("friendships").delete().eq("user_id", current.id).eq("friend_id", tid);
-    await sb.from("friendships").delete().eq("user_id", tid).eq("friend_id", current.id);
-    await sb
-      .from("friend_requests")
-      .delete()
-      .or(`and(requester_id.eq.${current.id},addressee_id.eq.${tid}),and(requester_id.eq.${tid},addressee_id.eq.${current.id})`);
+    const { error } = await sb.rpc("rpc_remove_friend", { p_friend_id: tid });
+    if (error) {
+      return setCommunityFeedback(`Erro ao remover amigo: ${error.message}`, "error");
+    }
+  } else {
+    const localFriends = readLocalJson(STORAGE_FRIENDS_LOCAL_KEY, {});
+    localFriends[myKey] = (localFriends[myKey] || []).filter((id) => String(id) !== tid);
+    localFriends[tid] = (localFriends[tid] || []).filter((id) => String(id) !== myKey);
+    writeLocalJson(STORAGE_FRIENDS_LOCAL_KEY, localFriends);
   }
+
+  friendIds.delete(tid);
+  renderCommunityPanels();
+  renderPostsFeed();
   setCommunityFeedback("Amigo removido da sua lista.", "warn");
 }
 
